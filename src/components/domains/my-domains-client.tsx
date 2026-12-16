@@ -129,6 +129,25 @@ export function MyDomainsClient({
     }
   };
 
+  const handleResendWhois = async (domain: UserDomainItem) => {
+    setBusyId(domain.id);
+    try {
+      const res = await fetch(`/api/domains/${domain.id}/whois/resend`, {
+        method: 'POST'
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok) {
+        toast.error(data.error || 'Failed to resend verification email');
+      } else {
+        toast.success('WHOIS verification email sent!');
+      }
+    } catch {
+      toast.error('Network error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleSaveNs = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nsTarget) return;
@@ -285,14 +304,33 @@ export function MyDomainsClient({
                     </div>
                   </div>
                   {domain.whois && (
-                    <div className='flex items-center gap-2 pt-1'>
-                      <UserCheck className='text-muted-foreground h-3.5 w-3.5 shrink-0' />
-                      <span className='text-muted-foreground'>
-                        <strong className='text-foreground font-mono'>
-                          {domain.whois.handle}
-                        </strong>{' '}
-                        · {domain.whois.firstName} {domain.whois.lastName} ({domain.whois.email})
-                      </span>
+                    <div className='flex flex-wrap items-center justify-between gap-2 pt-1'>
+                      <div className='flex items-center gap-2'>
+                        <UserCheck className='text-muted-foreground h-3.5 w-3.5 shrink-0' />
+                        <span className='text-muted-foreground'>
+                          <strong className='text-foreground font-mono'>
+                            {domain.whois.handle}
+                          </strong>{' '}
+                          · {domain.whois.firstName} {domain.whois.lastName} ({domain.whois.email})
+                        </span>
+                      </div>
+                      {domain.whois.verifiedAt ? (
+                        <Badge
+                          variant='outline'
+                          className='border-emerald-500/40 text-[10px] text-emerald-600 dark:text-emerald-400'
+                        >
+                          Verified
+                        </Badge>
+                      ) : (
+                        <button
+                          type='button'
+                          disabled={busyId === domain.id}
+                          onClick={() => void handleResendWhois(domain)}
+                          className='text-[11px] font-medium text-amber-600 underline hover:opacity-80 dark:text-amber-400'
+                        >
+                          Unverified · Resend
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

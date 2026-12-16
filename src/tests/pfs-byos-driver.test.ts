@@ -92,7 +92,7 @@ describe('PfsByosDriver authorized suffix filtering', () => {
         );
       }
 
-      if (url.endsWith('/api/domains/suffixes')) {
+      if (url.includes('/api/domains/suffixes')) {
         if (hasAuth) {
           return new Response(
             JSON.stringify({
@@ -156,5 +156,67 @@ describe('PfsByosDriver authorized suffix filtering', () => {
     expect(conn.ok).toBe(false);
     expect(conn.suffixCount).toBe(0);
     expect(conn.error).toContain('Invalid token');
+  });
+
+  it('uses ownedByViewer fast-path without anonymous diff on updated MyBlogs and wires suspend/activate/resend', async () => {
+    const calls: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push(`${init?.method ?? 'GET'} ${url}`);
+
+      if (url.endsWith('/api/domains/byos')) {
+        return new Response(JSON.stringify({ domains: [] }), { status: 200 });
+      }
+      if (url.includes('/api/domains/suffixes?owned=1')) {
+        return new Response(
+          JSON.stringify({
+            suffixes: [
+              {
+                id: 's-1',
+                suffix: 'vip.pfs.org',
+                suffixUnicode: 'vip.pfs.org',
+                minLabelLength: 1,
+                maxLabelLength: 63,
+                source: 'official',
+                visibility: 'private',
+                dnssecAvailable: true,
+                externalNsForbidden: false,
+                enabled: true,
+                ownedByViewer: true
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/api/domains/d-1/suspend')) {
+        return new Response(JSON.stringify({ domain: { id: 'd-1', status: 'suspended' } }), {
+          status: 200
+        });
+      }
+      if (url.endsWith('/api/domains/d-1/activate')) {
+        return new Response(JSON.stringify({ domain: { id: 'd-1', status: 'active' } }), {
+          status: 200
+        });
+      }
+      if (url.endsWith('/api/domains/d-1/whois/resend-verification')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response('Not Found', { status: 404 });
+    }) as typeof fetch;
+
+    const driver = new PfsByosDriver({ baseUrl: 'https://s.eus', apiToken: 'mbt_ok' });
+    const suffixes = await driver.listSuffixes();
+    expect(suffixes).toHaveLength(1);
+    expect(suffixes[0].suffix).toBe('vip.pfs.org');
+    // Fast-path: should NOT make a 3rd anonymous call
+    expect(calls).toHaveLength(2);
+
+    const suspended = await driver.suspendDomain('d-1', 'Ban cascade');
+    expect(suspended.status).toBe('suspended');
+    const activated = await driver.activateDomain('d-1');
+    expect(activated.status).toBe('active');
+    const resent = await driver.resendWhoisVerification('d-1');
+    expect(resent.ok).toBe(true);
   });
 });

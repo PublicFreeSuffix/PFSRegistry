@@ -124,22 +124,31 @@ export class PfsByosDriver implements RegistryDriver {
 
   /**
    * Lists ONLY authorized subregistry suffixes for the authenticated PFS account:
-   * - Active BYOS suffixes owned by this account (`GET /api/domains/byos`)
-   * - Official or BYOS suffixes exclusively granted as `private` to this account
-   *   (present in authenticated `GET /api/domains/suffixes` but absent from anonymous `GET /api/domains/suffixes`).
+   * - Prefers `GET /api/domains/suffixes?owned=1` (`ownedByViewer === true`) on updated MyBlogs
+   * - Automatically falls back to `GET /api/domains/byos` + anonymous diff on older MyBlogs versions
+   * - Always verifies Bearer auth via `GET /api/domains/byos` so invalid tokens fail fast with 401.
    */
   async listSuffixes(): Promise<UpstreamSuffix[]> {
-    // 1. Authenticated BYOS ownership check (fails fast with 401 if token is invalid/missing domains:read)
-    const [byosRes, authedSuffixesRes, publicSuffixesRes] = await Promise.all([
+    const [byosRes, authedSuffixesRes] = await Promise.all([
       this.request<{ domains?: ByosDomainRecord[] }>('GET', '/api/domains/byos'),
-      this.request<{ suffixes?: UpstreamSuffix[] }>('GET', '/api/domains/suffixes'),
-      this.request<{ suffixes?: UpstreamSuffix[] }>(
-        'GET',
-        '/api/domains/suffixes',
-        undefined,
-        { anonymous: true }
-      )
+      this.request<{ suffixes?: UpstreamSuffix[] }>('GET', '/api/domains/suffixes?owned=1')
     ]);
+
+    const authedSuffixes = authedSuffixesRes.suffixes ?? [];
+
+    // Fast path: upstream supports `ownedByViewer` flag (MyBlogs >= 2026-12-16)
+    const hasOwnedByViewerFlag = authedSuffixes.some((s) => s.ownedByViewer !== undefined);
+    if (hasOwnedByViewerFlag) {
+      return authedSuffixes.filter((s) => s.ownedByViewer === true);
+    }
+
+    // Backward-compatible fallback for older MyBlogs instances without `?owned=1` / `ownedByViewer`
+    const publicSuffixesRes = await this.request<{ suffixes?: UpstreamSuffix[] }>(
+      'GET',
+      '/api/domains/suffixes',
+      undefined,
+      { anonymous: true }
+    );
 
     const activeByosMap = new Map<string, ByosDomainRecord>();
     for (const item of byosRes.domains ?? []) {
@@ -149,8 +158,6 @@ export class PfsByosDriver implements RegistryDriver {
     }
 
     const publicIds = new Set((publicSuffixesRes.suffixes ?? []).map((s) => s.id));
-    const authedSuffixes = authedSuffixesRes.suffixes ?? [];
-
     const authorized: UpstreamSuffix[] = [];
     for (const suffix of authedSuffixes) {
       const key = suffix.suffix.trim().toLowerCase();
@@ -166,7 +173,8 @@ export class PfsByosDriver implements RegistryDriver {
             ? ownedByos.mode
             : isPrivateGranted
               ? 'private'
-              : suffix.visibility
+              : suffix.visibility,
+          ownedByViewer: true
         });
       }
     }
@@ -283,5 +291,35 @@ export class PfsByosDriver implements RegistryDriver {
       input
     );
     return data.domain;
+  }
+
+  async suspendDomain(
+    upstreamDomainId: string,
+    reason?: string
+  ): Promise<UpstreamDomain> {
+    const data = await this.request<{ domain: UpstreamDomain }>(
+      'POST',
+      `/api/domains/${encodeURIComponent(upstreamDomainId)}/suspend`,
+      reason ? { reason } : {}
+    );
+    return data.domain;
+  }
+
+  async activateDomain(upstreamDomainId: string): Promise<UpstreamDomain> {
+    const data = await this.request<{ domain: UpstreamDomain }>(
+      'POST',
+      `/api/domains/${encodeURIComponent(upstreamDomainId)}/activate`,
+      {}
+    );
+    return data.domain;
+  }
+
+  async resendWhoisVerification(upstreamDomainId: string): Promise<{ ok: boolean }> {
+    await this.request<Record<string, unknown>>(
+      'POST',
+      `/api/domains/${encodeURIComponent(upstreamDomainId)}/whois/resend-verification`,
+      {}
+    );
+    return { ok: true };
   }
 }

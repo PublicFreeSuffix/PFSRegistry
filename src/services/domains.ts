@@ -591,19 +591,31 @@ export async function suspendDomainInternal(params: {
   const now = new Date();
   const currentNsJson = params.domain.nameserversJson;
 
-  // Optionally push parking/hold NS to upstream PFS if configured
-  const rawSuspendedNs = getSetting('domains.suspendedNameservers');
-  const suspendedNs = rawSuspendedNs
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  // 1. Prefer native upstream BYOS owner suspend API (MyBlogs >= 2026-12-16)
+  let nativeSuspended = false;
+  try {
+    const driver = getRegistryDriver();
+    await driver.suspendDomain(params.domain.upstreamDomainId, params.reason);
+    nativeSuspended = true;
+  } catch (err) {
+    console.warn('[domains] Native upstream suspend unavailable, trying NS fallback:', err);
+  }
 
-  if (suspendedNs.length >= 2) {
-    try {
-      const driver = getRegistryDriver();
-      await driver.updateNameservers(params.domain.upstreamDomainId, suspendedNs);
-    } catch (err) {
-      console.error('[domains] Failed to push suspended NS upstream:', err);
+  // 2. Fallback: optionally push parking/hold NS to upstream PFS if configured
+  if (!nativeSuspended) {
+    const rawSuspendedNs = getSetting('domains.suspendedNameservers');
+    const suspendedNs = rawSuspendedNs
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (suspendedNs.length >= 2) {
+      try {
+        const driver = getRegistryDriver();
+        await driver.updateNameservers(params.domain.upstreamDomainId, suspendedNs);
+      } catch (err) {
+        console.error('[domains] Failed to push suspended NS upstream:', err);
+      }
     }
   }
 
@@ -648,7 +660,22 @@ export async function activateDomainInternal(domain: Domain): Promise<void> {
     restoreNs = [];
   }
 
-  if (restoreNs.length >= 2) {
+  // 1. Prefer native upstream BYOS owner activate API (MyBlogs >= 2026-12-16)
+  let nativeActivated = false;
+  try {
+    const driver = getRegistryDriver();
+    await driver.activateDomain(domain.upstreamDomainId);
+    nativeActivated = true;
+  } catch (err) {
+    // If platform admin/abuse suspended the domain upstream, surface the error instead of silently ignoring
+    if (err instanceof Error && err.message.includes('domain_admin_suspended')) {
+      throw new ApiError(err.message, 409, 'domain_admin_suspended');
+    }
+    console.warn('[domains] Native upstream activate unavailable, trying NS fallback:', err);
+  }
+
+  // 2. Fallback: restore original NS if we switched to hold NS on older upstream
+  if (!nativeActivated && restoreNs.length >= 2) {
     try {
       const driver = getRegistryDriver();
       await driver.updateNameservers(domain.upstreamDomainId, restoreNs);
@@ -668,6 +695,23 @@ export async function activateDomainInternal(domain: Domain): Promise<void> {
     })
     .where(eq(domains.id, domain.id))
     .run();
+}
+
+export async function resendUserDomainWhoisVerification(params: {
+  user: User;
+  domainId: string;
+}): Promise<{ ok: boolean }> {
+  const db = getDb();
+  const domain = db
+    .select()
+    .from(domains)
+    .where(and(eq(domains.id, params.domainId), eq(domains.userId, params.user.id)))
+    .get();
+  if (!domain) {
+    throw new ApiError('Domain not found', 404, 'domain_not_found');
+  }
+  const driver = getRegistryDriver();
+  return driver.resendWhoisVerification(domain.upstreamDomainId);
 }
 
 export function listAllDomainsForAdmin(query?: string) {

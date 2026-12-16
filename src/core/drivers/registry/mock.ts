@@ -275,4 +275,21 @@ export class MockRegistryDriver implements RegistryDriver {
     };
     return domain;
   }
+
+  async suspendDomain(upstreamDomainId: string): Promise<UpstreamDomain> {
+    const domain = await this.getDomain(upstreamDomainId);
+    domain.status = 'suspended';
+    return domain;
+  }
+
+  async activateDomain(upstreamDomainId: string): Promise<UpstreamDomain> {
+    const domain = await this.getDomain(upstreamDomainId);
+    domain.status = 'active';
+    return domain;
+  }
+
+  async resendWhoisVerification(upstreamDomainId: string): Promise<{ ok: boolean }> {
+    await this.getDomain(upstreamDomainId);
+    return { ok: true };
+  }
 }

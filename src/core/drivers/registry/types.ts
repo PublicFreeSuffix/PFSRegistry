@@ -11,6 +11,7 @@ export interface UpstreamSuffix {
   dnssecAvailable: boolean;
   externalNsForbidden: boolean;
   enabled: boolean;
+  ownedByViewer?: boolean;
 }
 
 export interface UpstreamAvailability {
@@ -148,4 +149,10 @@ export interface RegistryDriver {
     upstreamDomainId: string,
     input: { contactId: string } | { contact: WhoisContactFields; label?: string }
   ): Promise<UpstreamDomain>;
+
+  suspendDomain(upstreamDomainId: string, reason?: string): Promise<UpstreamDomain>;
+
+  activateDomain(upstreamDomainId: string): Promise<UpstreamDomain>;
+
+  resendWhoisVerification(upstreamDomainId: string): Promise<{ ok: boolean }>;
 }
