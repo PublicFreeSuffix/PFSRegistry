@@ -16,11 +16,31 @@ export default function Providers({
   children: React.ReactNode;
 }) {
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
-        // Ignore service worker registration errors in unsupported environments
-      });
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+
+    if (process.env.NODE_ENV !== 'production') {
+      // In development a service worker can serve stale JS chunks after code changes,
+      // leaving the UI un-hydrated (buttons that silently do nothing). Remove any leftovers.
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {});
+      if ('caches' in window) {
+        void caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys.filter((k) => k.startsWith('pfs-registry-pwa')).map((k) => caches.delete(k))
+            )
+          )
+          .catch(() => {});
+      }
+      return;
     }
+
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Ignore service worker registration errors in unsupported environments
+    });
   }, []);
 
   return (

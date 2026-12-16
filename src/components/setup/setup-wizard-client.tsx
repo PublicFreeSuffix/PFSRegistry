@@ -25,7 +25,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { WizardStepper, type WizardStepItem } from '@/components/ui/wizard-stepper';
 import { useI18n } from '@/components/i18n/i18n-provider';
-import { RECOMMENDED_PFS_WEBHOOK_EVENTS } from '@/core/webhooks/pfs-verify';
+import { RECOMMENDED_PFS_WEBHOOK_EVENTS } from '@/core/webhooks/events';
 
 interface SetupSuffixDraft {
   upstreamSuffixId: string;
@@ -226,7 +226,10 @@ export function SetupWizardClient() {
       if (!brandName.trim()) errs.brandName = 'Brand name is required';
       if (!copyrightName.trim()) errs.copyrightName = 'Copyright text is required';
     } else if (idx === 1) {
-      if (pfsApiBaseUrl.trim() !== 'mock://local' && !isValidHttpUrl(pfsApiBaseUrl)) {
+      if (
+        !pfsApiBaseUrl.trim() ||
+        (pfsApiBaseUrl.trim() !== 'mock://local' && !isValidHttpUrl(pfsApiBaseUrl))
+      ) {
         errs.pfsApiBaseUrl = 'Valid https:// or http:// PFS API Base URL is required';
       }
       if (pfsApiToken.trim().length < 8) {
@@ -276,7 +279,12 @@ export function SetupWizardClient() {
 
     setFieldErrors(errs);
     if (Object.keys(errs).length > 0) {
-      setError(Object.values(errs)[0]);
+      const firstMsg = Object.values(errs)[0];
+      setError(firstMsg);
+      toast.error(firstMsg);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
       return false;
     }
     setError(null);

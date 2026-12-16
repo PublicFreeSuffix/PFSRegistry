@@ -1,19 +1,7 @@
 import crypto from 'node:crypto';
+export { RECOMMENDED_PFS_WEBHOOK_EVENTS } from './events';
 
 export const WEBHOOK_TOLERANCE_SECONDS = 300;
-
-export const RECOMMENDED_PFS_WEBHOOK_EVENTS = [
-  'domain:suspended',
-  'domain:activated',
-  'domain:expired',
-  'domain:released',
-  'domain:deleted',
-  'domain:renewed',
-  'domain:nsChanged',
-  'domain:contactVerified',
-  'domain:contactUpdated',
-  'domain:contactChanged'
-] as const;
 
 export interface WebhookHeaderReadable {
   get(name: string): string | null;
@@ -66,8 +54,7 @@ export function verifyPfsWebhookSignature(
   const expectedBuf = Buffer.from(expected, 'hex');
   const receivedBuf = Buffer.from(signature.toLowerCase(), 'hex');
   return (
-    expectedBuf.length === receivedBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, receivedBuf)
+    expectedBuf.length === receivedBuf.length && crypto.timingSafeEqual(expectedBuf, receivedBuf)
   );
 }
 
@@ -79,10 +66,7 @@ export function signPfsWebhookPayload(
   rawBody: string,
   timestamp = Math.floor(Date.now() / 1000)
 ): { signatureHeader: string; timestampHeader: string } {
-  const sig = crypto
-    .createHmac('sha256', secret)
-    .update(`${timestamp}.${rawBody}`)
-    .digest('hex');
+  const sig = crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
   return {
     signatureHeader: `t=${timestamp},v1=${sig}`,
     timestampHeader: String(timestamp)
