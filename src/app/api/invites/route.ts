@@ -5,9 +5,9 @@ import { getUserReferralOverview } from '@/services/users';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(req);
     const site = getPublicSiteConfig();
     const overview = getUserReferralOverview(user.id);
     return NextResponse.json({

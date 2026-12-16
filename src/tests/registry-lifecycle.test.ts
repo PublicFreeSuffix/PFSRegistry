@@ -4,14 +4,8 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as schema from '@/db/schema';
 import { resetDbForTests, runMigrations, setTestDb } from '@/db';
-import {
-  MockRegistryDriver,
-  setTestRegistryDriver
-} from '@/core/drivers/registry';
-import {
-  setTestMailDriver,
-  type MailMessage
-} from '@/core/drivers/mail';
+import { MockRegistryDriver, setTestRegistryDriver } from '@/core/drivers/registry';
+import { setTestMailDriver, type MailMessage } from '@/core/drivers/mail';
 import { runInitialSetup } from '@/services/setup';
 import { completeOAuthSignIn, OAuthSignInError } from '@/core/auth/oauth';
 import { createSessionForUser, getUserBySessionToken } from '@/core/auth/session';
@@ -24,6 +18,7 @@ import {
 } from '@/services/domains';
 import { banUserCascade, unbanUser } from '@/services/users';
 import { setSetting } from '@/services/settings';
+import { grantSuffixToUser, revokeSuffixGrant, canUserAccessSuffix } from '@/services/suffixes';
 
 describe('Full Registry Lifecycle Integration', () => {
   let mockDriver: MockRegistryDriver;
@@ -295,5 +290,200 @@ describe('Full Registry Lifecycle Integration', () => {
       .where(eq(schema.domains.userId, refreshedAlice.id))
       .all();
     expect(aliceDomainsAfterUnban.every((d) => d.status === 'active')).toBe(true);
+  });
+
+  it('restricts private suffixes to explicitly granted users with full upstream registration parity', async () => {
+    const { adminId, suffix } = await seedSetup();
+
+    // Flip the suffix to private (as upstream would import it)
+    db.update(schema.suffixes)
+      .set({ visibility: 'private' })
+      .where(eq(schema.suffixes.id, suffix.id))
+      .run();
+    const privateSuffix = db
+      .select()
+      .from(schema.suffixes)
+      .where(eq(schema.suffixes.id, suffix.id))
+      .get()!;
+
+    const { user: alice } = await completeOAuthSignIn({
+      profile: {
+        provider: 'github',
+        providerAccountId: 'gh-3001',
+        email: 'granted@example.com',
+        name: 'Granted',
+        avatarUrl: null,
+        username: 'granted'
+      }
+    });
+    const admin = db.select().from(schema.users).where(eq(schema.users.id, adminId)).get()!;
+
+    // Anonymous viewer: 404 without leaking existence
+    await expect(checkDomainAvailability(privateSuffix.id, 'myblog')).rejects.toThrow(
+      /not available for registration/i
+    );
+
+    // Non-granted user: check & register blocked
+    await expect(checkDomainAvailability(privateSuffix.id, 'myblog', alice)).rejects.toThrow(
+      /not available for registration/i
+    );
+    await expect(
+      registerUserDomain({
+        user: alice,
+        suffixId: privateSuffix.id,
+        label: 'myblog',
+        years: 1,
+        nameservers: ['ns1.desec.io', 'ns2.desec.org'],
+        whois: {
+          contact: {
+            firstName: 'G',
+            lastName: 'User',
+            email: 'granted@example.com',
+            country: 'US',
+            province: 'California',
+            city: 'San Jose'
+          }
+        }
+      })
+    ).rejects.toThrow(/restricted and not granted/i);
+
+    // Grant via admin -> full upstream-parity registration works
+    grantSuffixToUser({
+      suffixId: privateSuffix.id,
+      userId: alice.id,
+      grantedByUserId: adminId
+    });
+
+    const avail = await checkDomainAvailability(privateSuffix.id, 'myblog', alice);
+    expect(avail.available).toBe(true);
+
+    const registered = await registerUserDomain({
+      user: alice,
+      suffixId: privateSuffix.id,
+      label: 'myblog',
+      years: 1,
+      nameservers: ['ns1.desec.io', 'ns2.desec.org'],
+      whois: {
+        contact: {
+          firstName: 'G',
+          lastName: 'User',
+          email: 'granted@example.com',
+          country: 'US',
+          province: 'California',
+          city: 'San Jose'
+        }
+      }
+    });
+    expect(registered.fqdn).toBe('myblog.free.example.org');
+
+    // Admins never need a grant
+    expect(canUserAccessSuffix(privateSuffix, admin)).toBe(true);
+
+    // Revoke -> blocked again (existing domains keep working, new registrations fail)
+    revokeSuffixGrant({ suffixId: privateSuffix.id, userId: alice.id });
+    await expect(
+      registerUserDomain({
+        user: alice,
+        suffixId: privateSuffix.id,
+        label: 'secondblog',
+        years: 1,
+        nameservers: ['ns1.desec.io', 'ns2.desec.org'],
+        whois: { contactId: registered.whois!.id }
+      })
+    ).rejects.toThrow(/restricted and not granted/i);
+  });
+
+  it('grants ANY platform suffix as own-suffix registration treatment (bypasses per-user cap) without management rights', async () => {
+    const { adminId, suffix } = await seedSetup(); // shared/official suffix, maxPerUser=2
+
+    const { user: alice } = await completeOAuthSignIn({
+      profile: {
+        provider: 'github',
+        providerAccountId: 'gh-4001',
+        email: 'byos-admin@example.com',
+        name: 'Byos Admin',
+        avatarUrl: null,
+        username: 'byosadmin'
+      }
+    });
+    // Raise the global quota so we isolate the per-suffix cap behaviour
+    db.update(schema.users).set({ domainQuota: 10 }).where(eq(schema.users.id, alice.id)).run();
+    const aliceRef = db.select().from(schema.users).where(eq(schema.users.id, alice.id)).get()!;
+
+    const whois = {
+      contact: {
+        firstName: 'B',
+        lastName: 'Admin',
+        email: 'byos-admin@example.com',
+        country: 'US',
+        province: 'California',
+        city: 'San Jose'
+      }
+    };
+
+    // Fill the per-suffix cap (maxPerUser=2) as a regular user
+    const first = await registerUserDomain({
+      user: aliceRef,
+      suffixId: suffix.id,
+      label: 'ownsite',
+      years: 1,
+      nameservers: ['ns1.desec.io', 'ns2.desec.org'],
+      whois
+    });
+    await registerUserDomain({
+      user: aliceRef,
+      suffixId: suffix.id,
+      label: 'secondsite',
+      years: 1,
+      nameservers: ['ns1.desec.io', 'ns2.desec.org'],
+      whois: { contactId: first.whois!.id }
+    });
+    await expect(
+      registerUserDomain({
+        user: aliceRef,
+        suffixId: suffix.id,
+        label: 'thirdsite',
+        years: 1,
+        nameservers: ['ns1.desec.io', 'ns2.desec.org'],
+        whois: { contactId: first.whois!.id }
+      })
+    ).rejects.toThrow(/Per-suffix limit reached/i);
+
+    // Admin grants the SHARED platform suffix -> own-suffix registration treatment
+    const grant = grantSuffixToUser({
+      suffixId: suffix.id,
+      userId: alice.id,
+      grantedByUserId: adminId
+    });
+    expect(grant.suffixId).toBe(suffix.id);
+
+    const third = await registerUserDomain({
+      user: aliceRef,
+      suffixId: suffix.id,
+      label: 'thirdsite',
+      years: 1,
+      nameservers: ['ns1.desec.io', 'ns2.desec.org'],
+      whois: { contactId: first.whois!.id }
+    });
+    expect(third.fqdn).toBe('thirdsite.free.example.org');
+
+    // The grant must NOT confer management rights: user cannot mutate the suffix.
+    // (Mutations only exist behind requireAdmin; hasOwnerRegistrationTreatment
+    // is a registration-privilege check, never a management check.)
+    const { hasOwnerRegistrationTreatment } = await import('@/services/suffixes');
+    expect(hasOwnerRegistrationTreatment(suffix, aliceRef)).toBe(true);
+
+    // Revoke -> per-suffix cap applies again
+    revokeSuffixGrant({ suffixId: suffix.id, userId: alice.id });
+    await expect(
+      registerUserDomain({
+        user: aliceRef,
+        suffixId: suffix.id,
+        label: 'fourthsite',
+        years: 1,
+        nameservers: ['ns1.desec.io', 'ns2.desec.org'],
+        whois: { contactId: first.whois!.id }
+      })
+    ).rejects.toThrow(/Per-suffix limit reached/i);
   });
 });

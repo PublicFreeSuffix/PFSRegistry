@@ -1,10 +1,4 @@
-import {
-  sqliteTable,
-  text,
-  integer,
-  uniqueIndex,
-  index
-} from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 
 /**
  * Users table.
@@ -91,6 +85,32 @@ export const sessions = sqliteTable(
 );
 
 /**
+ * Personal API tokens (Bearer auth for the MyBlogs-compatible external API).
+ * Plaintext is shown once at creation; only the SHA-256 hash is stored.
+ * Tokens never grant admin role — suffix management stays session+admin-only.
+ */
+export const apiTokens = sqliteTable(
+  'api_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull().default('API Token'),
+    tokenHash: text('token_hash').notNull(),
+    /** Short display prefix, e.g. `pfr_a1b2c3…` */
+    tokenPrefix: text('token_prefix').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
+    revokedAt: integer('revoked_at', { mode: 'timestamp_ms' })
+  },
+  (t) => [
+    uniqueIndex('api_tokens_hash_idx').on(t.tokenHash),
+    index('api_tokens_user_id_idx').on(t.userId)
+  ]
+);
+
+/**
  * Key-value system settings (with optional AES-256-GCM encryption for secrets).
  */
 export const settings = sqliteTable('settings', {
@@ -117,6 +137,10 @@ export const suffixes = sqliteTable(
     source: text('source', { enum: ['official', 'byos'] })
       .notNull()
       .default('byos'),
+    /** Upstream visibility: shared (public catalog) | private (owner-only, needs per-user grant) */
+    visibility: text('visibility', { enum: ['shared', 'private'] })
+      .notNull()
+      .default('shared'),
     /** Local admin toggle: whether this suffix accepts new registrations */
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     /** Max domains per user for this specific suffix (null = unlimited within user's total quota) */
@@ -126,9 +150,7 @@ export const suffixes = sqliteTable(
     externalNsForbidden: integer('external_ns_forbidden', { mode: 'boolean' })
       .notNull()
       .default(false),
-    dnssecAvailable: integer('dnssec_available', { mode: 'boolean' })
-      .notNull()
-      .default(false),
+    dnssecAvailable: integer('dnssec_available', { mode: 'boolean' }).notNull().default(false),
     sortOrder: integer('sort_order').notNull().default(100),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
@@ -136,6 +158,31 @@ export const suffixes = sqliteTable(
   (t) => [
     uniqueIndex('suffixes_upstream_id_idx').on(t.upstreamSuffixId),
     uniqueIndex('suffixes_suffix_idx').on(t.suffix)
+  ]
+);
+
+/**
+ * Per-user suffix grants: private suffixes are only registrable
+ * by users explicitly authorized here (plus admins).
+ */
+export const suffixGrants = sqliteTable(
+  'suffix_grants',
+  {
+    id: text('id').primaryKey(),
+    suffixId: text('suffix_id')
+      .notNull()
+      .references(() => suffixes.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    grantedByUserId: text('granted_by_user_id').references(() => users.id, {
+      onDelete: 'set null'
+    }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull()
+  },
+  (t) => [
+    uniqueIndex('suffix_grants_suffix_user_idx').on(t.suffixId, t.userId),
+    index('suffix_grants_user_id_idx').on(t.userId)
   ]
 );
 
@@ -205,9 +252,7 @@ export const domains = sqliteTable(
     /** Saved NS hostnames before suspension so unsuspending can restore them */
     suspendedNameserversJson: text('suspended_nameservers_json'),
     suspendReason: text('suspend_reason'),
-    suspendedByBan: integer('suspended_by_ban', { mode: 'boolean' })
-      .notNull()
-      .default(false),
+    suspendedByBan: integer('suspended_by_ban', { mode: 'boolean' }).notNull().default(false),
     syncStatus: text('sync_status', { enum: ['pending', 'synced', 'failed'] })
       .notNull()
       .default('synced'),
@@ -306,7 +351,9 @@ export const webhookDeliveries = sqliteTable(
 );
 
 export type User = typeof users.$inferSelect;
+export type ApiToken = typeof apiTokens.$inferSelect;
 export type Suffix = typeof suffixes.$inferSelect;
+export type SuffixGrant = typeof suffixGrants.$inferSelect;
 export type WhoisContact = typeof whoisContacts.$inferSelect;
 export type Domain = typeof domains.$inferSelect;
 export type Referral = typeof referrals.$inferSelect;

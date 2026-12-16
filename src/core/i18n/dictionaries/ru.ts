@@ -61,7 +61,8 @@ export const ru: Dictionary = {
     signInSubtitle: 'Войдите через OAuth для регистрации и управления доменами.',
     continueGithub: 'Войти через GitHub',
     continueGoogle: 'Войти через Google',
-    oauthOnlyNote: 'Регистрация и вход пользователей доступны только через OAuth (GitHub / Google).',
+    oauthOnlyNote:
+      'Регистрация и вход пользователей доступны только через OAuth (GitHub / Google).',
     inviteCodeLabel: 'Код приглашения',
     inviteCodePlaceholder: 'Введите код приглашения',
     inviteOnlyNotice: 'Включена регистрация только по приглашениям.',
@@ -105,6 +106,21 @@ export const ru: Dictionary = {
     successTitle: 'Домен успешно зарегистрирован!',
     quotaExceeded: 'Вы достигли лимита квоты доменов.'
   },
+  apiTokens: {
+    title: 'API-токены',
+    hint: 'Доступ ко всем API через Authorization: Bearer с теми же правами, что и в панели (без управления зонами). Выданные зоны видны в /api/domains/byos.',
+    namePlaceholder: 'Название токена (необязательно)',
+    create: 'Создать',
+    created: 'API-токен создан.',
+    createFailed: 'Не удалось создать токен',
+    copyNow: 'Скопируйте сейчас — токен показывается только один раз:',
+    usage: 'Использование: Authorization: Bearer <token>',
+    dismiss: 'Сохранил',
+    empty: 'Пока нет API-токенов.',
+    revoke: 'Отозвать',
+    revoked: 'Токен отозван',
+    revokeFailed: 'Не удалось отозвать токен'
+  },
   domains: {
     title: 'Мои домены',
     empty: 'У вас пока нет зарегистрированных доменов.',
@@ -125,7 +141,8 @@ export const ru: Dictionary = {
   },
   invites: {
     title: 'Пригласить друзей',
-    subtitle: 'Поделитесь ссылкой: за каждого приглашённого обе стороны получат +{reward} к квоте доменов.',
+    subtitle:
+      'Поделитесь ссылкой: за каждого приглашённого обе стороны получат +{reward} к квоте доменов.',
     yourLink: 'Ваша реферальная ссылка',
     yourCode: 'Ваш код приглашения',
     statsTotal: 'Приглашено пользователей',
@@ -143,6 +160,8 @@ export const ru: Dictionary = {
     sectionPolicies: '5. Квоты и приглашения',
     testConnection: 'Проверить и загрузить зоны',
     connectionOk: 'Подключено! Найдено зон: {count}.',
+    noSuffixesWarning:
+      'Подключено, но собственные BYOS / выданные приватные зоны не найдены. Убедитесь, что у аккаунта токена есть активный BYOS-суффикс.',
     completeSetup: 'Завершить настройку',
     brandName: 'Название бренда',
     copyrightName: 'Копирайт',
@@ -175,6 +194,15 @@ export const ru: Dictionary = {
     oauthSection: 'OAuth-провайдеры (GitHub / Google)',
     sendTestEmail: 'Тестовое письмо',
     testEmailPlaceholder: 'recipient@example.com',
-    settingsSaved: 'Настройки сохранены.'
+    settingsSaved: 'Настройки сохранены.',
+    suffixPrivate: 'Приватная',
+    manageGrants: 'Доступ',
+    grantsHint:
+      'Пользователи с доступом регистрируются в этой зоне как в собственной (лимит на пользователя не применяется), но прав управления не получают.',
+    grantByEmail: 'Выдать по email',
+    grantButton: 'Выдать',
+    revoke: 'Отозвать',
+    noGrants: 'Пока никого',
+    grantsSaved: 'Доступ обновлён.'
   }
 };

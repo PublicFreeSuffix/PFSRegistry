@@ -5,12 +5,9 @@ import { clientIp } from '@/core/net/real-ip';
 import { checkRequestRateLimit } from '@/core/net/rate-limit';
 import { updateUserDomainNs } from '@/services/domains';
 
-export async function PATCH(
-  req: Request,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(req);
     const rl = checkRequestRateLimit(req, 'domains.update', user.id);
     if (!rl.allowed) {
       throw new ApiError('Too many update requests', 429, 'rate_limited');

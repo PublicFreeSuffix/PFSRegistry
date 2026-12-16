@@ -105,6 +105,21 @@ export const zhCN: Dictionary = {
     successTitle: '域名注册成功！',
     quotaExceeded: '您的域名注册额度已用完。'
   },
+  apiTokens: {
+    title: 'API 令牌',
+    hint: '通过 Authorization: Bearer 访问本站全部 API，待遇与面板一致（后缀管理除外）。被授权的后缀会出现在 /api/domains/byos。',
+    namePlaceholder: '令牌名称（可选）',
+    create: '创建令牌',
+    created: 'API 令牌已创建。',
+    createFailed: '创建失败',
+    copyNow: '请立即复制，此令牌只显示一次：',
+    usage: '用法：Authorization: Bearer <token>',
+    dismiss: '我已保存',
+    empty: '还没有 API 令牌。',
+    revoke: '撤销',
+    revoked: '令牌已撤销',
+    revokeFailed: '撤销失败'
+  },
   domains: {
     title: '我的域名',
     empty: '您还没有注册任何域名。',
@@ -143,6 +158,8 @@ export const zhCN: Dictionary = {
     sectionPolicies: '5. 额度与邀请策略',
     testConnection: '测试连接并拉取后缀',
     connectionOk: '连接成功！发现 {count} 个可用后缀。',
+    noSuffixesWarning:
+      '连接成功，但未发现任何属于你的 BYOS / 授权私有后缀。请确认该 Token 所属账号已完成 BYOS 上架且状态为 active。',
     completeSetup: '完成初始化并启动',
     brandName: '品牌名称',
     copyrightName: '版权名称',
@@ -175,6 +192,15 @@ export const zhCN: Dictionary = {
     oauthSection: 'OAuth 登录配置（GitHub / Google）',
     sendTestEmail: '发送测试邮件',
     testEmailPlaceholder: '收件人邮箱',
-    settingsSaved: '系统设置已保存。'
+    settingsSaved: '系统设置已保存。',
+    suffixPrivate: '私有',
+    manageGrants: '授权用户',
+    grantsHint:
+      '被授权用户可把此后缀当作自己的后缀来注册（不受每用户数量限制），但不获得任何管理权限。',
+    grantByEmail: '按邮箱授权',
+    grantButton: '授权',
+    revoke: '撤销',
+    noGrants: '暂无授权用户',
+    grantsSaved: '授权已更新。'
   }
 };

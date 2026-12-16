@@ -4,9 +4,9 @@ import { listUserContacts } from '@/services/domains';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(req);
     const contacts = listUserContacts(user.id);
     return NextResponse.json({
       contacts: contacts.map((c) => ({

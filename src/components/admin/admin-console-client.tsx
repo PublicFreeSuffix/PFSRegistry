@@ -54,9 +54,19 @@ interface AdminSuffixRow {
   suffix: string;
   suffixUnicode: string;
   source: 'official' | 'byos';
+  visibility: 'shared' | 'private';
   enabled: boolean;
   maxPerUser: number | null;
   domainCount: number;
+}
+
+interface AdminSuffixGrantRow {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  banned: boolean;
+  createdAt: string;
 }
 
 interface AdminSettingsData {
@@ -114,6 +124,11 @@ export function AdminConsoleClient() {
 
   const [suffixes, setSuffixes] = useState<AdminSuffixRow[]>([]);
   const [syncingSuffixes, setSyncingSuffixes] = useState(false);
+  const [grantsSuffixId, setGrantsSuffixId] = useState<string | null>(null);
+  const [grants, setGrants] = useState<AdminSuffixGrantRow[]>([]);
+  const [grantsLoading, setGrantsLoading] = useState(false);
+  const [grantEmail, setGrantEmail] = useState('');
+  const [grantingEmail, setGrantingEmail] = useState(false);
 
   const [settings, setSettings] = useState<AdminSettingsData | null>(null);
   const [secretInputs, setSecretInputs] = useState({
@@ -288,13 +303,16 @@ export function AdminConsoleClient() {
       const data = (await res.json()) as {
         imported?: number;
         updated?: number;
+        disabled?: number;
         suffixes?: AdminSuffixRow[];
         error?: string;
       };
       if (!res.ok) {
         toast.error(data.error || 'Sync failed');
       } else {
-        toast.success(`Synced: ${data.imported ?? 0} new, ${data.updated ?? 0} updated`);
+        toast.success(
+          `Synced: ${data.imported ?? 0} new, ${data.updated ?? 0} updated${data.disabled ? `, ${data.disabled} disabled` : ''}`
+        );
         if (data.suffixes) setSuffixes(data.suffixes);
       }
     } finally {
@@ -316,6 +334,61 @@ export function AdminConsoleClient() {
       void loadSuffixes();
     } else {
       toast.error('Failed to update suffix');
+    }
+  };
+
+  const openGrantsPanel = async (suffixId: string) => {
+    setGrantsSuffixId(suffixId);
+    setGrantsLoading(true);
+    setGrantEmail('');
+    try {
+      const res = await fetch(`/api/admin/suffixes/${suffixId}/grants`);
+      if (res.ok) {
+        const data = (await res.json()) as { grants: AdminSuffixGrantRow[] };
+        setGrants(data.grants);
+      } else {
+        setGrants([]);
+        toast.error('Failed to load grants');
+      }
+    } finally {
+      setGrantsLoading(false);
+    }
+  };
+
+  const handleGrantUser = async (suffixId: string) => {
+    const email = grantEmail.trim().toLowerCase();
+    if (!email) return;
+    setGrantingEmail(true);
+    try {
+      const res = await fetch(`/api/admin/suffixes/${suffixId}/grants`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userEmail: email })
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { grants: AdminSuffixGrantRow[] };
+        setGrants(data.grants);
+        setGrantEmail('');
+        toast.success(dict.admin.grantsSaved);
+      } else {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(data.error || 'Failed to grant suffix');
+      }
+    } finally {
+      setGrantingEmail(false);
+    }
+  };
+
+  const handleRevokeGrant = async (suffixId: string, userId: string) => {
+    const res = await fetch(
+      `/api/admin/suffixes/${suffixId}/grants?userId=${encodeURIComponent(userId)}`,
+      { method: 'DELETE' }
+    );
+    if (res.ok) {
+      setGrants((prev) => prev.filter((g) => g.userId !== userId));
+      toast.success(dict.admin.grantsSaved);
+    } else {
+      toast.error('Failed to revoke grant');
     }
   };
 
@@ -667,45 +740,120 @@ export function AdminConsoleClient() {
           <div className='space-y-2'>
             {suffixes.map((s) => (
               <Card key={s.id}>
-                <CardContent className='flex flex-wrap items-center justify-between gap-3 p-3.5'>
-                  <div className='flex items-center gap-2.5'>
-                    <Switch
-                      checked={s.enabled}
-                      onCheckedChange={(checked) =>
-                        void handleUpdateSuffix(s, { enabled: checked })
-                      }
-                    />
-                    <div>
-                      <div className='flex items-center gap-1.5'>
-                        <span className='font-mono text-sm font-semibold'>.{s.suffixUnicode}</span>
-                        <Badge variant='outline' className='text-[10px]'>
-                          {s.source}
-                        </Badge>
-                      </div>
-                      <div className='text-muted-foreground text-[11px]'>
-                        Registered: {s.domainCount}
+                <CardContent className='flex flex-col gap-3 p-3.5'>
+                  <div className='flex flex-wrap items-center justify-between gap-3'>
+                    <div className='flex items-center gap-2.5'>
+                      <Switch
+                        checked={s.enabled}
+                        onCheckedChange={(checked) =>
+                          void handleUpdateSuffix(s, { enabled: checked })
+                        }
+                      />
+                      <div>
+                        <div className='flex items-center gap-1.5'>
+                          <span className='font-mono text-sm font-semibold'>
+                            .{s.suffixUnicode}
+                          </span>
+                          <Badge variant='outline' className='text-[10px]'>
+                            {s.source}
+                          </Badge>
+                          {s.visibility === 'private' && (
+                            <Badge variant='secondary' className='text-[10px]'>
+                              {dict.admin.suffixPrivate}
+                            </Badge>
+                          )}
+                        </div>
+                        <div className='text-muted-foreground text-[11px]'>
+                          Registered: {s.domainCount}
+                        </div>
                       </div>
                     </div>
+                    <div className='flex items-center gap-2'>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='h-7 gap-1 px-2.5 text-xs'
+                        onClick={() => void openGrantsPanel(s.id)}
+                      >
+                        <ShieldCheck className='h-3 w-3' />
+                        {dict.admin.manageGrants}
+                      </Button>
+                      <span className='text-muted-foreground text-xs'>
+                        {dict.setup.maxPerUser}:
+                      </span>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        className='h-7 px-2.5 font-mono text-xs'
+                        onClick={() => {
+                          const raw = window.prompt(
+                            `Max domains per user for .${s.suffixUnicode} (leave blank for unlimited):`,
+                            s.maxPerUser ? String(s.maxPerUser) : ''
+                          );
+                          if (raw === null) return;
+                          const parsed = raw.trim() ? Number.parseInt(raw, 10) : null;
+                          void handleUpdateSuffix(s, { maxPerUser: parsed });
+                        }}
+                      >
+                        {s.maxPerUser ?? dict.common.unlimited}
+                      </Button>
+                    </div>
                   </div>
-                  <div className='flex items-center gap-2'>
-                    <span className='text-muted-foreground text-xs'>{dict.setup.maxPerUser}:</span>
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      className='h-7 px-2.5 font-mono text-xs'
-                      onClick={() => {
-                        const raw = window.prompt(
-                          `Max domains per user for .${s.suffixUnicode} (leave blank for unlimited):`,
-                          s.maxPerUser ? String(s.maxPerUser) : ''
-                        );
-                        if (raw === null) return;
-                        const parsed = raw.trim() ? Number.parseInt(raw, 10) : null;
-                        void handleUpdateSuffix(s, { maxPerUser: parsed });
-                      }}
-                    >
-                      {s.maxPerUser ?? dict.common.unlimited}
-                    </Button>
-                  </div>
+
+                  {grantsSuffixId === s.id && (
+                    <div className='border-t pt-3'>
+                      <p className='text-muted-foreground text-[11px]'>{dict.admin.grantsHint}</p>
+                      <div className='mt-2 flex items-center gap-2'>
+                        <Input
+                          value={grantEmail}
+                          onChange={(e) => setGrantEmail(e.target.value)}
+                          placeholder={dict.admin.grantByEmail}
+                          type='email'
+                          className='h-8 flex-1 text-xs'
+                        />
+                        <Button
+                          size='sm'
+                          className='h-8 gap-1 text-xs'
+                          disabled={grantingEmail || !grantEmail.trim()}
+                          onClick={() => void handleGrantUser(s.id)}
+                        >
+                          {dict.admin.grantButton}
+                        </Button>
+                      </div>
+                      <div className='mt-2 space-y-1.5'>
+                        {grantsLoading ? (
+                          <p className='text-muted-foreground text-xs'>…</p>
+                        ) : grants.length === 0 ? (
+                          <p className='text-muted-foreground text-xs'>{dict.admin.noGrants}</p>
+                        ) : (
+                          grants.map((g) => (
+                            <div
+                              key={g.id}
+                              className='flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5'
+                            >
+                              <div className='min-w-0'>
+                                <div className='truncate text-xs font-medium'>
+                                  {g.userName}
+                                  {g.banned ? ' 🚫' : ''}
+                                </div>
+                                <div className='text-muted-foreground truncate text-[11px]'>
+                                  {g.userEmail}
+                                </div>
+                              </div>
+                              <Button
+                                size='sm'
+                                variant='outline'
+                                className='h-7 shrink-0 px-2 text-[11px]'
+                                onClick={() => void handleRevokeGrant(s.id, g.userId)}
+                              >
+                                {dict.admin.revoke}
+                              </Button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             ))}

@@ -3,17 +3,13 @@ import { domainRegisterInputSchema } from '@/core/validation/domain';
 import { ApiError, handleApiError, requireUser } from '@/core/auth/guards';
 import { clientIp } from '@/core/net/real-ip';
 import { checkRequestRateLimit } from '@/core/net/rate-limit';
-import {
-  countUserActiveDomains,
-  listUserDomains,
-  registerUserDomain
-} from '@/services/domains';
+import { countUserActiveDomains, listUserDomains, registerUserDomain } from '@/services/domains';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(req);
     const items = listUserDomains(user.id);
     return NextResponse.json({
       domains: items,
@@ -29,10 +25,14 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const user = await requireUser();
+    const user = await requireUser(req);
     const rl = checkRequestRateLimit(req, 'domains.register', user.id);
     if (!rl.allowed) {
-      throw new ApiError('Too many registration requests. Please wait a moment.', 429, 'rate_limited');
+      throw new ApiError(
+        'Too many registration requests. Please wait a moment.',
+        429,
+        'rate_limited'
+      );
     }
 
     const body = domainRegisterInputSchema.parse(await req.json());

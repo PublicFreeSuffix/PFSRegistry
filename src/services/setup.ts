@@ -56,6 +56,7 @@ export async function runInitialSetup(
           suffix: s.suffix.toLowerCase(),
           suffixUnicode: s.suffixUnicode,
           source: s.source,
+          visibility: s.visibility === 'private' ? 'private' : 'shared',
           enabled: s.enabled,
           maxPerUser: s.maxPerUser ?? null,
           minLabelLength: s.minLabelLength,

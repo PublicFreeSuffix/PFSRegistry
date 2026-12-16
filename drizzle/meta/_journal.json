@@ -15,6 +15,20 @@
       "when": 1797424652538,
       "tag": "0001_chilly_fallen_one",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797429698946,
+      "tag": "0002_useful_aqueduct",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797431754158,
+      "tag": "0003_bitter_stingray",
+      "breakpoints": true
     }
   ]
 }

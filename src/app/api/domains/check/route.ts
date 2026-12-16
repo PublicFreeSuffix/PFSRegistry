@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { domainCheckQuerySchema } from '@/core/validation/domain';
-import { ApiError, handleApiError } from '@/core/auth/guards';
+import { ApiError, getOptionalViewer, handleApiError } from '@/core/auth/guards';
 import { checkRequestRateLimit } from '@/core/net/rate-limit';
 import { checkDomainAvailability } from '@/services/domains';
 
@@ -19,7 +19,10 @@ export async function GET(req: Request) {
       label: url.searchParams.get('label') ?? ''
     });
 
-    const result = await checkDomainAvailability(query.suffixId, query.label);
+    // Private suffixes are only checkable by admins and explicitly granted users
+    // (session cookie OR Bearer API token)
+    const viewer = await getOptionalViewer(req);
+    const result = await checkDomainAvailability(query.suffixId, query.label, viewer);
     return NextResponse.json(result);
   } catch (err) {
     return handleApiError(err);

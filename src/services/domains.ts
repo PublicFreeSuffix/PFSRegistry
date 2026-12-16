@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, ne, or, sql } from 'drizzle-orm';
 import { getDb } from '@/db';
 import {
   domains,
@@ -12,6 +12,7 @@ import {
 } from '@/db/schema';
 import { getRegistryDriver, RegistryDriverError } from '@/core/drivers/registry';
 import { ApiError } from '@/core/auth/guards';
+import { canUserAccessSuffix, hasOwnerRegistrationTreatment } from './suffixes';
 import { eventBus } from '@/core/events/bus';
 import { ensureEventListenersRegistered } from '@/core/events/listeners';
 import {
@@ -99,10 +100,15 @@ export function serializeDomain(
   };
 }
 
-export async function checkDomainAvailability(suffixId: string, rawLabel: string) {
+export async function checkDomainAvailability(
+  suffixId: string,
+  rawLabel: string,
+  viewer?: { id: string; role: string } | null
+) {
   const db = getDb();
   const suffixRow = db.select().from(suffixes).where(eq(suffixes.id, suffixId)).get();
-  if (!suffixRow || !suffixRow.enabled) {
+  // 404 (not 403) for unauthorized private suffixes to avoid leaking their existence
+  if (!suffixRow || !suffixRow.enabled || !canUserAccessSuffix(suffixRow, viewer)) {
     throw new ApiError(
       'Selected suffix is not available for registration',
       404,
@@ -225,6 +231,13 @@ export async function registerUserDomain(params: {
   if (!suffixRow || !suffixRow.enabled) {
     throw new ApiError('This suffix is not accepting registrations', 403, 'suffix_disabled');
   }
+  if (!canUserAccessSuffix(suffixRow, params.user)) {
+    throw new ApiError(
+      'This suffix is restricted and not granted to your account',
+      403,
+      'suffix_not_granted'
+    );
+  }
 
   const label = params.label.trim().toLowerCase();
   if (label.length < suffixRow.minLabelLength || label.length > suffixRow.maxLabelLength) {
@@ -245,15 +258,20 @@ export async function registerUserDomain(params: {
     );
   }
 
-  // Enforce per-suffix max per user quota
+  // Enforce per-suffix max per user quota.
+  // Own-suffix treatment (admins + explicitly granted users) bypasses this cap:
+  // a granted BYOS admin registers here as if the suffix were their own.
   if (suffixRow.maxPerUser !== null && suffixRow.maxPerUser !== undefined) {
-    const suffixUsed = countUserDomainsInSuffix(params.user.id, suffixRow.id);
-    if (suffixUsed >= suffixRow.maxPerUser) {
-      throw new ApiError(
-        `Per-suffix limit reached for .${suffixRow.suffix} (${suffixUsed}/${suffixRow.maxPerUser})`,
-        403,
-        'suffix_quota_exceeded'
-      );
+    const exempt = hasOwnerRegistrationTreatment(suffixRow, params.user);
+    if (!exempt) {
+      const suffixUsed = countUserDomainsInSuffix(params.user.id, suffixRow.id);
+      if (suffixUsed >= suffixRow.maxPerUser) {
+        throw new ApiError(
+          `Per-suffix limit reached for .${suffixRow.suffix} (${suffixUsed}/${suffixRow.maxPerUser})`,
+          403,
+          'suffix_quota_exceeded'
+        );
+      }
     }
   }
 
@@ -270,7 +288,13 @@ export async function registerUserDomain(params: {
       .select()
       .from(whoisContacts)
       .where(
-        and(eq(whoisContacts.id, params.whois.contactId), eq(whoisContacts.userId, params.user.id))
+        and(
+          eq(whoisContacts.userId, params.user.id),
+          or(
+            eq(whoisContacts.id, params.whois.contactId),
+            eq(whoisContacts.upstreamContactId, params.whois.contactId)
+          )
+        )
       )
       .get();
     if (!existing) {
@@ -396,6 +420,151 @@ export function listUserDomains(userId: string) {
   return rows.map((r) => serializeDomain(r.domain, r.contact, r.suffix));
 }
 
+/** Resolves one of the user's domains by local id or upstream domain id. */
+function findUserDomainRow(userId: string, domainRef: string) {
+  const db = getDb();
+  return db
+    .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
+    .from(domains)
+    .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
+    .leftJoin(suffixes, eq(domains.suffixId, suffixes.id))
+    .where(
+      and(
+        eq(domains.userId, userId),
+        or(eq(domains.id, domainRef), eq(domains.upstreamDomainId, domainRef))
+      )
+    )
+    .get();
+}
+
+/** `GET /api/domains/[id]` equivalent: one domain owned by the user. */
+export function getUserDomainDetail(userId: string, domainRef: string) {
+  const row = findUserDomainRow(userId, domainRef);
+  if (!row) {
+    throw new ApiError('Domain not found', 404, 'domain_not_found');
+  }
+  return serializeDomain(row.domain, row.contact, row.suffix);
+}
+
+/**
+ * `PATCH /api/domains/[id]/whois` with `{ contactId }`: rebinds the domain's
+ * WHOIS holder to one of the user's existing contacts (MyBlogs bind form).
+ */
+export async function bindUserDomainContact(params: {
+  user: User;
+  domainRef: string;
+  contactRef: string;
+  ipAddress?: string;
+}) {
+  ensureEventListenersRegistered();
+  const db = getDb();
+  const row = findUserDomainRow(params.user.id, params.domainRef);
+  if (!row) {
+    throw new ApiError('Domain not found', 404, 'domain_not_found');
+  }
+  if (row.domain.status === 'released') {
+    throw new ApiError('Released domains cannot be updated', 409, 'domain_released');
+  }
+
+  const contact = db
+    .select()
+    .from(whoisContacts)
+    .where(
+      and(
+        eq(whoisContacts.userId, params.user.id),
+        or(
+          eq(whoisContacts.id, params.contactRef),
+          eq(whoisContacts.upstreamContactId, params.contactRef)
+        )
+      )
+    )
+    .get();
+  if (!contact) {
+    throw new ApiError('Selected WHOIS holder was not found', 404, 'contact_not_found');
+  }
+
+  const driver = getRegistryDriver();
+  await driver.bindDomainContact(row.domain.upstreamDomainId, {
+    contactId: contact.upstreamContactId
+  });
+
+  db.update(domains)
+    .set({ contactId: contact.id, updatedAt: new Date() })
+    .where(eq(domains.id, row.domain.id))
+    .run();
+
+  const refreshed = db.select().from(domains).where(eq(domains.id, row.domain.id)).get()!;
+
+  await eventBus.emit('domain.whois_updated', {
+    userId: params.user.id,
+    userEmail: params.user.email,
+    userName: params.user.name,
+    domainId: refreshed.id,
+    fqdn: refreshed.fqdn,
+    handle: contact.handle,
+    contactEmail: contact.email,
+    ipAddress: params.ipAddress
+  });
+
+  return serializeDomain(refreshed, contact, row.suffix);
+}
+
+/**
+ * `PATCH /api/domains/contacts/[id]` equivalent: updates one of the user's
+ * WHOIS holder contacts (resolves local id or upstream contact id).
+ */
+export async function updateUserContactByRef(params: {
+  user: User;
+  contactRef: string;
+  contact: WhoisContactFields;
+  label?: string;
+}): Promise<{ contact: WhoisContact; emailChanged: boolean }> {
+  const db = getDb();
+  const existing = db
+    .select()
+    .from(whoisContacts)
+    .where(
+      and(
+        eq(whoisContacts.userId, params.user.id),
+        or(
+          eq(whoisContacts.id, params.contactRef),
+          eq(whoisContacts.upstreamContactId, params.contactRef)
+        )
+      )
+    )
+    .get();
+  if (!existing) {
+    throw new ApiError('Contact not found', 404, 'contact_not_found');
+  }
+
+  const driver = getRegistryDriver();
+  const res = await driver.updateContact(existing.upstreamContactId, params.contact, params.label);
+
+  const now = new Date();
+  db.update(whoisContacts)
+    .set({
+      label: res.contact.label,
+      firstName: res.contact.firstName,
+      lastName: res.contact.lastName,
+      email: res.contact.email,
+      country: res.contact.country,
+      province: res.contact.province,
+      city: res.contact.city,
+      address1: res.contact.address1,
+      address2: res.contact.address2,
+      phone: res.contact.phone,
+      fax: res.contact.fax,
+      verifiedAt: res.contact.verifiedAt ? new Date(res.contact.verifiedAt) : null,
+      updatedAt: now
+    })
+    .where(eq(whoisContacts.id, existing.id))
+    .run();
+
+  const updated = db.select().from(whoisContacts).where(eq(whoisContacts.id, existing.id)).get()!;
+
+  return { contact: updated, emailChanged: res.emailChanged };
+}
+
 export async function updateUserDomainNs(params: {
   user: User;
   domainId: string;
@@ -420,6 +589,14 @@ export async function updateUserDomainNs(params: {
       'Cannot update nameservers for a suspended or released domain',
       409,
       'domain_locked'
+    );
+  }
+  if (row.domain.status === 'expired') {
+    // Upstream PATCH /api/domains/[id] only accepts active domains; renew first
+    throw new ApiError(
+      'Expired domains cannot update nameservers — renew the domain first',
+      409,
+      'domain_expired'
     );
   }
   if (row.suffix?.externalNsForbidden) {

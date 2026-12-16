@@ -125,32 +125,40 @@ export class PfsByosDriver implements RegistryDriver {
 
   /**
    * Lists ONLY authorized subregistry suffixes for the authenticated PFS account:
-   * - Prefers `GET /api/domains/suffixes?owned=1` (`ownedByViewer === true`) on updated MyBlogs
-   * - Automatically falls back to `GET /api/domains/byos` + anonymous diff on older MyBlogs versions
-   * - Always verifies Bearer auth via `GET /api/domains/byos` so invalid tokens fail fast with 401.
+   * 1. Fast path: rows of the authenticated public catalog flagged `ownedByViewer: true`.
+   * 2. Fallback diff: full authenticated catalog minus the anonymous public catalog, plus
+   *    active BYOS onboarding rows (`GET /api/domains/byos`) matched by fqdn.
+   *
+   * Auth is always verified by the authenticated catalog call (401 fails fast).
+   * `GET /api/domains/byos` failures other than 401/403 are tolerated as "no ownership
+   * evidence" so a missing/broken upstream endpoint can never hide an otherwise
+   * importable suffix.
    */
   async listSuffixes(): Promise<UpstreamSuffix[]> {
-    const [byosRes, authedSuffixesRes] = await Promise.all([
-      this.request<{ domains?: ByosDomainRecord[] }>('GET', '/api/domains/byos'),
-      this.request<{ suffixes?: UpstreamSuffix[] }>('GET', '/api/domains/suffixes?owned=1')
+    const [byosRes, catalogRes] = await Promise.all([
+      this.request<{ domains?: ByosDomainRecord[] }>('GET', '/api/domains/byos').catch((err) => {
+        if (
+          err instanceof RegistryDriverError &&
+          (err.statusCode === 401 || err.statusCode === 403)
+        ) {
+          throw err;
+        }
+        return { domains: [] as ByosDomainRecord[] };
+      }),
+      this.request<{ suffixes?: UpstreamSuffix[] }>('GET', '/api/domains/suffixes')
     ]);
 
-    const authedSuffixes = authedSuffixesRes.suffixes ?? [];
+    const catalog = catalogRes.suffixes ?? [];
 
-    // Fast path: upstream supports `ownedByViewer` flag (MyBlogs >= 2026-12-16)
-    const hasOwnedByViewerFlag = authedSuffixes.some((s) => s.ownedByViewer !== undefined);
-    if (hasOwnedByViewerFlag) {
-      return authedSuffixes.filter((s) => s.ownedByViewer === true);
+    // Fast path: viewer-scoped ownership flags directly on the catalog rows.
+    const owned = catalog.filter((s) => s.ownedByViewer === true);
+    if (owned.length > 0) {
+      return owned;
     }
 
-    // Backward-compatible fallback for older MyBlogs instances without `?owned=1` / `ownedByViewer`
-    const publicSuffixesRes = await this.request<{ suffixes?: UpstreamSuffix[] }>(
-      'GET',
-      '/api/domains/suffixes',
-      undefined,
-      { anonymous: true }
-    );
-
+    // Fallback diff. NOTE: always diffs the FULL authenticated catalog — never a
+    // server-side pre-filtered subset — so an empty/semantic-mismatched `owned`
+    // filter upstream can no longer erase the user's own suffixes.
     const activeByosMap = new Map<string, ByosDomainRecord>();
     for (const item of byosRes.domains ?? []) {
       if (item.status === 'active' && item.fqdn) {
@@ -158,12 +166,27 @@ export class PfsByosDriver implements RegistryDriver {
       }
     }
 
-    const publicIds = new Set((publicSuffixesRes.suffixes ?? []).map((s) => s.id));
+    let publicIds: Set<string> | null = null;
+    try {
+      const publicSuffixesRes = await this.request<{ suffixes?: UpstreamSuffix[] }>(
+        'GET',
+        '/api/domains/suffixes',
+        undefined,
+        { anonymous: true }
+      );
+      publicIds = new Set((publicSuffixesRes.suffixes ?? []).map((s) => s.id));
+    } catch {
+      // Anonymous catalog unavailable: degrade to BYOS-evidence-only matching
+      // instead of misclassifying every catalog row as a private grant.
+      publicIds = null;
+    }
+
     const authorized: UpstreamSuffix[] = [];
-    for (const suffix of authedSuffixes) {
+    for (const suffix of catalog) {
       const key = suffix.suffix.trim().toLowerCase();
       const ownedByos = activeByosMap.get(key);
-      const isPrivateGranted = suffix.visibility === 'private' || !publicIds.has(suffix.id);
+      const isPrivateGranted =
+        suffix.visibility === 'private' || (publicIds !== null && !publicIds.has(suffix.id));
 
       if (ownedByos || isPrivateGranted) {
         authorized.push({

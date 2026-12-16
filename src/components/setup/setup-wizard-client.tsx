@@ -32,6 +32,7 @@ interface SetupSuffixDraft {
   suffix: string;
   suffixUnicode: string;
   source: 'official' | 'byos';
+  visibility?: 'shared' | 'private';
   enabled: boolean;
   maxPerUser: string;
   minLabelLength: number;
@@ -90,6 +91,7 @@ export function SetupWizardClient() {
   const [testingPfs, setTestingPfs] = useState(false);
   const [pfsTestedOk, setPfsTestedOk] = useState(false);
   const [pfsStatus, setPfsStatus] = useState<string | null>(null);
+  const [pfsZeroSuffixWarning, setPfsZeroSuffixWarning] = useState(false);
   const [suffixes, setSuffixes] = useState<SetupSuffixDraft[]>([]);
 
   // Step 3: Webhook
@@ -313,6 +315,7 @@ export function SetupWizardClient() {
     }
     setTestingPfs(true);
     setPfsStatus(null);
+    setPfsZeroSuffixWarning(false);
     setError(null);
     setFieldErrors({});
     try {
@@ -332,6 +335,7 @@ export function SetupWizardClient() {
           suffix: string;
           suffixUnicode: string;
           source: 'official' | 'byos';
+          visibility?: 'shared' | 'private';
           enabled: boolean;
           minLabelLength: number;
           maxLabelLength: number;
@@ -345,7 +349,9 @@ export function SetupWizardClient() {
         setError(data.error || 'Failed to connect to PFS API');
       } else {
         setPfsTestedOk(true);
-        setPfsStatus(fmt(dict.setup.connectionOk, { count: data.suffixCount ?? 0 }));
+        const count = data.suffixCount ?? 0;
+        setPfsStatus(fmt(dict.setup.connectionOk, { count }));
+        setPfsZeroSuffixWarning(count === 0);
         setSuffixes((prev) => {
           const prevMap = new Map(prev.map((p) => [p.upstreamSuffixId, p]));
           return (data.suffixes ?? []).map((s) => {
@@ -355,6 +361,7 @@ export function SetupWizardClient() {
               suffix: s.suffix,
               suffixUnicode: s.suffixUnicode,
               source: s.source,
+              visibility: s.visibility ?? 'shared',
               enabled: existing ? existing.enabled : true,
               maxPerUser: existing ? existing.maxPerUser : '',
               minLabelLength: s.minLabelLength,
@@ -542,6 +549,7 @@ export function SetupWizardClient() {
           suffix: s.suffix,
           suffixUnicode: s.suffixUnicode,
           source: s.source,
+          visibility: s.visibility ?? 'shared',
           enabled: s.enabled,
           maxPerUser: s.maxPerUser.trim() ? Number(s.maxPerUser) : null,
           minLabelLength: s.minLabelLength,
@@ -750,6 +758,12 @@ export function SetupWizardClient() {
                   <span className='text-primary inline-flex items-center gap-1 text-xs font-medium'>
                     <CheckCircle2 className='h-3.5 w-3.5' />
                     {pfsStatus}
+                  </span>
+                )}
+                {pfsZeroSuffixWarning && (
+                  <span className='text-muted-foreground inline-flex max-w-full items-center gap-1 text-[11px] leading-snug'>
+                    <AlertTriangle className='h-3.5 w-3.5 shrink-0 text-amber-500' />
+                    {dict.setup.noSuffixesWarning}
                   </span>
                 )}
               </div>

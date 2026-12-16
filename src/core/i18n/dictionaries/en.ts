@@ -63,7 +63,8 @@ export const en = {
     inviteCodeLabel: 'Invite Code',
     inviteCodePlaceholder: 'Enter invite code (e.g. ABCD2345)',
     inviteOnlyNotice: 'Invite-only registration is active. New users need a valid invite code.',
-    noProviders: 'No OAuth providers configured yet. Ask the administrator to configure GitHub or Google OAuth.',
+    noProviders:
+      'No OAuth providers configured yet. Ask the administrator to configure GitHub or Google OAuth.',
     adminSignInToggle: 'Administrator sign in',
     adminEmail: 'Admin Email',
     adminPassword: 'Password',
@@ -103,6 +104,21 @@ export const en = {
     successTitle: 'Domain registered successfully!',
     quotaExceeded: 'You have reached your domain quota limit.'
   },
+  apiTokens: {
+    title: 'API Tokens',
+    hint: 'Access every API of this registry via Authorization: Bearer with the same treatment as the panel (suffix management excluded). Granted suffixes appear in /api/domains/byos.',
+    namePlaceholder: 'Token name (optional)',
+    create: 'Create token',
+    created: 'API token created.',
+    createFailed: 'Failed to create token',
+    copyNow: 'Copy it now — this token is shown only once:',
+    usage: 'Usage: Authorization: Bearer <token>',
+    dismiss: 'Saved it',
+    empty: 'No API tokens yet.',
+    revoke: 'Revoke',
+    revoked: 'Token revoked',
+    revokeFailed: 'Failed to revoke token'
+  },
   domains: {
     title: 'My Domains',
     empty: 'You have not registered any domains yet.',
@@ -123,7 +139,8 @@ export const en = {
   },
   invites: {
     title: 'Invite Friends',
-    subtitle: 'Share your invite link. When a friend joins, both of you receive +{reward} domain quota.',
+    subtitle:
+      'Share your invite link. When a friend joins, both of you receive +{reward} domain quota.',
     yourLink: 'Your Invite Link',
     yourCode: 'Your Invite Code',
     statsTotal: 'Successful Invites',
@@ -133,7 +150,8 @@ export const en = {
   },
   setup: {
     title: 'Initial System Setup',
-    subtitle: 'Configure your administrator account, PFS BYOS API link, suffixes, and registry policies.',
+    subtitle:
+      'Configure your administrator account, PFS BYOS API link, suffixes, and registry policies.',
     sectionAdmin: '1. Administrator Account',
     sectionBrand: '2. Brand & Registry Links',
     sectionPfs: '3. PFS BYOS API Connection',
@@ -141,6 +159,8 @@ export const en = {
     sectionPolicies: '5. Quota & Invite Policies',
     testConnection: 'Test & Fetch Suffixes',
     connectionOk: 'Connected! Found {count} suffix(es).',
+    noSuffixesWarning:
+      'Connected, but no owned BYOS / granted private suffixes were found. Make sure the token account has an active BYOS suffix.',
     completeSetup: 'Complete Setup & Launch',
     brandName: 'Brand Name',
     copyrightName: 'Copyright Text',
@@ -173,7 +193,16 @@ export const en = {
     oauthSection: 'OAuth Providers (GitHub & Google)',
     sendTestEmail: 'Send Test Email',
     testEmailPlaceholder: 'recipient@example.com',
-    settingsSaved: 'Settings saved successfully.'
+    settingsSaved: 'Settings saved successfully.',
+    suffixPrivate: 'Private',
+    manageGrants: 'Grants',
+    grantsHint:
+      'Granted users can register under this suffix as if it were their own (per-user cap bypassed), but receive no management rights.',
+    grantByEmail: 'Grant by email',
+    grantButton: 'Grant',
+    revoke: 'Revoke',
+    noGrants: 'No granted users yet',
+    grantsSaved: 'Grants updated.'
   }
 } as const;
 

@@ -105,6 +105,21 @@ export const ja: Dictionary = {
     successTitle: 'ドメインを登録しました！',
     quotaExceeded: 'ドメイン登録枠の上限に達しました。'
   },
+  apiTokens: {
+    title: 'API トークン',
+    hint: 'Authorization: Bearer で全 API にアクセスできます（パネルと同一待遇、サフィックス管理は除く）。許可されたサフィックスは /api/domains/byos に表示されます。',
+    namePlaceholder: 'トークン名（任意）',
+    create: '作成',
+    created: 'API トークンを作成しました。',
+    createFailed: '作成に失敗しました',
+    copyNow: '今すぐコピーしてください。このトークンは一度しか表示されません：',
+    usage: '使用法: Authorization: Bearer <token>',
+    dismiss: '保存しました',
+    empty: 'API トークンはまだありません。',
+    revoke: '取り消す',
+    revoked: 'トークンを取り消しました',
+    revokeFailed: '取り消しに失敗しました'
+  },
   domains: {
     title: 'マイドメイン',
     empty: '登録済みのドメインはまだありません。',
@@ -143,6 +158,8 @@ export const ja: Dictionary = {
     sectionPolicies: '5. クォータと招待ポリシー',
     testConnection: '接続テスト＆サフィックス取得',
     connectionOk: '接続成功！{count} 件のサフィックスを取得しました。',
+    noSuffixesWarning:
+      '接続成功しましたが、所有 BYOS / 許可されたプライベートサフィックスが見つかりませんでした。トークンのアカウントに active 状態の BYOS サフィックスがあるか確認してください。',
     completeSetup: 'セットアップを完了',
     brandName: 'ブランド名',
     copyrightName: 'コピーライト表記',
@@ -175,6 +192,15 @@ export const ja: Dictionary = {
     oauthSection: 'OAuthプロバイダー (GitHub / Google)',
     sendTestEmail: 'テストメール送信',
     testEmailPlaceholder: 'recipient@example.com',
-    settingsSaved: '設定を保存しました。'
+    settingsSaved: '設定を保存しました。',
+    suffixPrivate: 'プライベート',
+    manageGrants: '権限ユーザー',
+    grantsHint:
+      '許可されたユーザーはこのサフィックスを自分のものとして登録できます（ユーザーごとの上限は適用外）が、管理権限は付与されません。',
+    grantByEmail: 'メールで許可',
+    grantButton: '許可',
+    revoke: '取り消す',
+    noGrants: '許可されたユーザーはいません',
+    grantsSaved: '権限を更新しました。'
   }
 };

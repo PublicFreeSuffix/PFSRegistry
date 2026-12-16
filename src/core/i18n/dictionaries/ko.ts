@@ -105,6 +105,21 @@ export const ko: Dictionary = {
     successTitle: '도메인이 등록되었습니다!',
     quotaExceeded: '도메인 등록 할당량을 초과했습니다.'
   },
+  apiTokens: {
+    title: 'API 토큰',
+    hint: 'Authorization: Bearer로 모든 API에 접근할 수 있으며(패널과 동일한 대우, 접미사 관리 제외) 권한 부여된 접미사는 /api/domains/byos에 표시됩니다.',
+    namePlaceholder: '토큰 이름(선택)',
+    create: '생성',
+    created: 'API 토큰이 생성되었습니다.',
+    createFailed: '생성 실패',
+    copyNow: '지금 복사하세요. 이 토큰은 한 번만 표시됩니다:',
+    usage: '사용법: Authorization: Bearer <token>',
+    dismiss: '저장했습니다',
+    empty: '아직 API 토큰이 없습니다.',
+    revoke: '철회',
+    revoked: '토큰이 철회되었습니다',
+    revokeFailed: '철회 실패'
+  },
   domains: {
     title: '내 도메인',
     empty: '아직 등록한 도메인이 없습니다.',
@@ -125,7 +140,8 @@ export const ko: Dictionary = {
   },
   invites: {
     title: '친구 초대',
-    subtitle: '초대 링크를 공유하세요. 친구가 가입하면 양쪽 모두 +{reward} 도메인 할당량을 받습니다.',
+    subtitle:
+      '초대 링크를 공유하세요. 친구가 가입하면 양쪽 모두 +{reward} 도메인 할당량을 받습니다.',
     yourLink: '내 초대 링크',
     yourCode: '내 초대 코드',
     statsTotal: '초대 성공',
@@ -143,6 +159,8 @@ export const ko: Dictionary = {
     sectionPolicies: '5. 할당량 및 초대 정책',
     testConnection: '연결 테스트 및 접미사 가져오기',
     connectionOk: '연결 성공! {count}개의 접미사를 찾았습니다.',
+    noSuffixesWarning:
+      '연결되었지만 소유한 BYOS / 승인된 프라이빗 접미사가 없습니다. 토큰 계정에 active 상태의 BYOS 접미사가 있는지 확인하세요.',
     completeSetup: '설정 완료 및 시작',
     brandName: '브랜드 이름',
     copyrightName: '저작권 표시',
@@ -175,6 +193,15 @@ export const ko: Dictionary = {
     oauthSection: 'OAuth 제공자 (GitHub / Google)',
     sendTestEmail: '테스트 이메일 발송',
     testEmailPlaceholder: 'recipient@example.com',
-    settingsSaved: '설정이 저장되었습니다.'
+    settingsSaved: '설정이 저장되었습니다.',
+    suffixPrivate: '프라이빗',
+    manageGrants: '권한 사용자',
+    grantsHint:
+      '권한 부여된 사용자는 이 접미사를 자신의 것처럼 등록할 수 있고(사용자별 제한 미적용) 관리 권한은 부여되지 않습니다.',
+    grantByEmail: '이메일로 권한 부여',
+    grantButton: '부여',
+    revoke: '철회',
+    noGrants: '아직 권한 부여된 사용자가 없습니다',
+    grantsSaved: '권한이 업데이트되었습니다.'
   }
 };
