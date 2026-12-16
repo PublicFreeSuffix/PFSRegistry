@@ -10,8 +10,7 @@ export const RENEWAL_WINDOW_MONTHS = 12;
 export const RENEWAL_EXTEND_MONTHS = 12;
 
 const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
-const HOSTNAME_RE =
-  /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
+const HOSTNAME_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 const E164_RE = /^\+[0-9]{6,15}$/;
 
 export const domainLabelSchema = z
@@ -47,7 +46,10 @@ const optionalE164 = z
   .trim()
   .max(32)
   .transform((v) => (v.length > 0 ? v : undefined))
-  .refine((v) => v === undefined || E164_RE.test(v), 'Phone/Fax must be in E.164 format (e.g. +14155551234)')
+  .refine(
+    (v) => v === undefined || E164_RE.test(v),
+    'Phone/Fax must be in E.164 format (e.g. +14155551234)'
+  )
   .optional();
 
 export const whoisContactFieldsSchema = z.object({
@@ -120,17 +122,14 @@ export const safeHttpUrlSchema = z
 export const setupWizardSchema = z.object({
   adminName: z.string().trim().min(2, 'Admin name must be at least 2 characters').max(80),
   adminEmail: z.string().trim().email('Valid admin email is required'),
-  adminPassword: z
-    .string()
-    .min(8, 'Admin password must be at least 8 characters')
-    .max(128),
+  adminPassword: z.string().min(8, 'Admin password must be at least 8 characters').max(128),
   brandName: z.string().trim().min(1, 'Brand name is required').max(80),
   copyrightName: z.string().trim().min(1, 'Copyright name is required').max(120),
-  pfsApiBaseUrl: z
-    .string()
-    .trim()
-    .url('Valid PFS API base URL is required (e.g. https://s.eus)'),
+  pfsApiBaseUrl: z.string().trim().url('Valid PFS API base URL is required (e.g. https://s.eus)'),
   pfsApiToken: z.string().trim().min(8, 'PFS API Bearer token is required'),
+  pfsWebhookSecret: z.string().trim().max(256).default(''),
+  pfsWebhookId: z.string().trim().max(128).default(''),
+  pfsWebhookUrl: safeHttpUrlSchema.default(''),
   initialUserQuota: z.coerce.number().int().min(0).max(1000).default(2),
   inviteEnabled: z.boolean().default(true),
   inviteOnlyMode: z.boolean().default(false),
@@ -138,6 +137,18 @@ export const setupWizardSchema = z.object({
   telegramUrl: safeHttpUrlSchema.default(''),
   forumUrl: safeHttpUrlSchema.default(''),
   homepageUrl: safeHttpUrlSchema.default(''),
+  smtpHost: z.string().trim().max(255).default(''),
+  smtpPort: z.coerce.number().int().min(1).max(65535).default(587),
+  smtpSecure: z.boolean().default(false),
+  smtpUser: z.string().trim().max(255).default(''),
+  smtpPass: z.string().max(512).default(''),
+  smtpFromEmail: z
+    .string()
+    .trim()
+    .max(255)
+    .refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'Valid SMTP From email is required')
+    .default(''),
+  smtpFromName: z.string().trim().max(120).default(''),
   suffixes: z
     .array(
       z.object({
@@ -162,6 +173,8 @@ export const adminSettingsUpdateSchema = z.object({
   pfsApiBaseUrl: safeHttpUrlSchema.optional(),
   pfsApiToken: z.string().trim().optional(),
   pfsWebhookSecret: z.string().trim().optional(),
+  pfsWebhookId: z.string().trim().max(128).optional(),
+  pfsWebhookUrl: safeHttpUrlSchema.optional(),
   initialUserQuota: z.coerce.number().int().min(0).max(1000).optional(),
   inviteEnabled: z.boolean().optional(),
   inviteOnlyMode: z.boolean().optional(),

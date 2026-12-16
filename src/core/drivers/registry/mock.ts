@@ -7,8 +7,10 @@ import {
   type UpstreamContact,
   type UpstreamDomain,
   type UpstreamRegisterPayload,
-  type UpstreamSuffix
+  type UpstreamSuffix,
+  type UpstreamWebhook
 } from './types';
+import { RECOMMENDED_PFS_WEBHOOK_EVENTS } from '@/core/webhooks/pfs-verify';
 
 /**
  * In-memory mock RegistryDriver for automated testing and local sandbox development.
@@ -18,6 +20,7 @@ export class MockRegistryDriver implements RegistryDriver {
   public suffixes: UpstreamSuffix[];
   public contacts = new Map<string, UpstreamContact>();
   public domains = new Map<string, UpstreamDomain>();
+  public webhooks = new Map<string, UpstreamWebhook & { secret: string }>();
   public reservedLabels = new Set(['admin', 'www', 'mail', 'root', 'api', 'nic']);
 
   constructor(initialSuffixes?: UpstreamSuffix[]) {
@@ -61,10 +64,7 @@ export class MockRegistryDriver implements RegistryDriver {
     return [...this.suffixes];
   }
 
-  async checkAvailability(
-    upstreamSuffixId: string,
-    label: string
-  ): Promise<UpstreamAvailability> {
+  async checkAvailability(upstreamSuffixId: string, label: string): Promise<UpstreamAvailability> {
     const suffix = this.suffixes.find((s) => s.id === upstreamSuffixId);
     if (!suffix) {
       throw new RegistryDriverError('Suffix not found', 404, 'suffix_not_found');
@@ -191,10 +191,7 @@ export class MockRegistryDriver implements RegistryDriver {
     return Array.from(this.contacts.values());
   }
 
-  async createContact(
-    contact: WhoisContactFields,
-    label?: string
-  ): Promise<UpstreamContact> {
+  async createContact(contact: WhoisContactFields, label?: string): Promise<UpstreamContact> {
     const id = crypto.randomUUID();
     const handle = `A${crypto.randomBytes(4).toString('hex').toUpperCase().slice(0, 7)}-PFS`;
     const created: UpstreamContact = {
@@ -226,8 +223,7 @@ export class MockRegistryDriver implements RegistryDriver {
     if (!existing) {
       throw new RegistryDriverError('Contact not found', 404, 'contact_not_found');
     }
-    const emailChanged =
-      existing.email.trim().toLowerCase() !== contact.email.trim().toLowerCase();
+    const emailChanged = existing.email.trim().toLowerCase() !== contact.email.trim().toLowerCase();
     const updated: UpstreamContact = {
       ...existing,
       label: label !== undefined ? label : existing.label,
@@ -291,5 +287,55 @@ export class MockRegistryDriver implements RegistryDriver {
   async resendWhoisVerification(upstreamDomainId: string): Promise<{ ok: boolean }> {
     await this.getDomain(upstreamDomainId);
     return { ok: true };
+  }
+
+  async listWebhooks(): Promise<{
+    webhooks: UpstreamWebhook[];
+    availableEvents: string[];
+  }> {
+    return {
+      webhooks: Array.from(this.webhooks.values()).map(({ secret, ...rest }) => ({
+        ...rest,
+        secretPrefix: secret.slice(0, 8)
+      })),
+      availableEvents: [...RECOMMENDED_PFS_WEBHOOK_EVENTS]
+    };
+  }
+
+  async createWebhook(
+    url: string,
+    events: string[]
+  ): Promise<{ webhook: { id: string; secret: string }; message?: string }> {
+    const normalized = url.trim().toLowerCase();
+    for (const existing of this.webhooks.values()) {
+      if (existing.url.trim().toLowerCase() === normalized) {
+        throw new RegistryDriverError('Endpoint already registered', 409, 'conflict');
+      }
+    }
+    const id = crypto.randomUUID();
+    const secret = `whsec_${crypto.randomBytes(24).toString('hex')}`;
+    this.webhooks.set(id, {
+      id,
+      url: url.trim(),
+      events: [...new Set(events)],
+      active: true,
+      secret,
+      createdAt: new Date().toISOString()
+    });
+    return { webhook: { id, secret }, message: 'Secret shown once' };
+  }
+
+  async deleteWebhook(webhookId: string): Promise<{ ok: boolean }> {
+    if (!this.webhooks.delete(webhookId)) {
+      throw new RegistryDriverError('Webhook not found', 404, 'not_found');
+    }
+    return { ok: true };
+  }
+
+  async testWebhook(webhookId: string): Promise<{ deliveryId: string }> {
+    if (!this.webhooks.has(webhookId)) {
+      throw new RegistryDriverError('Webhook not found', 404, 'not_found');
+    }
+    return { deliveryId: crypto.randomUUID() };
   }
 }

@@ -70,14 +70,21 @@ export interface UpstreamDomain {
   };
 }
 
+export interface UpstreamWebhook {
+  id: string;
+  url: string;
+  events: string[];
+  active: boolean;
+  secretPrefix?: string;
+  createdAt?: string;
+}
+
 export interface UpstreamRegisterPayload {
   suffixId: string;
   label: string;
   years: number;
   nameservers?: string[];
-  whois:
-    | { contactId: string }
-    | { contact: WhoisContactFields; label?: string };
+  whois: { contactId: string } | { contact: WhoisContactFields; label?: string };
   agreePfsRegistration: true;
   agreePfsAup: true;
   agreeByosRegistration?: boolean;
@@ -106,10 +113,7 @@ export interface RegistryDriver {
 
   listSuffixes(): Promise<UpstreamSuffix[]>;
 
-  checkAvailability(
-    upstreamSuffixId: string,
-    label: string
-  ): Promise<UpstreamAvailability>;
+  checkAvailability(upstreamSuffixId: string, label: string): Promise<UpstreamAvailability>;
 
   registerDomain(payload: UpstreamRegisterPayload): Promise<{
     domain: UpstreamDomain;
@@ -117,10 +121,7 @@ export interface RegistryDriver {
 
   getDomain(upstreamDomainId: string): Promise<UpstreamDomain>;
 
-  updateNameservers(
-    upstreamDomainId: string,
-    nameservers: string[]
-  ): Promise<UpstreamDomain>;
+  updateNameservers(upstreamDomainId: string, nameservers: string[]): Promise<UpstreamDomain>;
 
   renewDomain(
     upstreamDomainId: string,
@@ -134,10 +135,7 @@ export interface RegistryDriver {
 
   listContacts(): Promise<UpstreamContact[]>;
 
-  createContact(
-    contact: WhoisContactFields,
-    label?: string
-  ): Promise<UpstreamContact>;
+  createContact(contact: WhoisContactFields, label?: string): Promise<UpstreamContact>;
 
   updateContact(
     upstreamContactId: string,
@@ -155,4 +153,21 @@ export interface RegistryDriver {
   activateDomain(upstreamDomainId: string): Promise<UpstreamDomain>;
 
   resendWhoisVerification(upstreamDomainId: string): Promise<{ ok: boolean }>;
+
+  listWebhooks(): Promise<{
+    webhooks: UpstreamWebhook[];
+    availableEvents: string[];
+  }>;
+
+  createWebhook(
+    url: string,
+    events: string[]
+  ): Promise<{
+    webhook: { id: string; secret: string };
+    message?: string;
+  }>;
+
+  deleteWebhook(webhookId: string): Promise<{ ok: boolean }>;
+
+  testWebhook(webhookId: string): Promise<{ deliveryId: string }>;
 }

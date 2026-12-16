@@ -6,7 +6,8 @@ import {
   type UpstreamContact,
   type UpstreamDomain,
   type UpstreamRegisterPayload,
-  type UpstreamSuffix
+  type UpstreamSuffix,
+  type UpstreamWebhook
 } from './types';
 
 export interface PfsByosConfig {
@@ -162,18 +163,13 @@ export class PfsByosDriver implements RegistryDriver {
     for (const suffix of authedSuffixes) {
       const key = suffix.suffix.trim().toLowerCase();
       const ownedByos = activeByosMap.get(key);
-      const isPrivateGranted =
-        suffix.visibility === 'private' || !publicIds.has(suffix.id);
+      const isPrivateGranted = suffix.visibility === 'private' || !publicIds.has(suffix.id);
 
       if (ownedByos || isPrivateGranted) {
         authorized.push({
           ...suffix,
           source: ownedByos ? 'byos' : suffix.source,
-          visibility: ownedByos
-            ? ownedByos.mode
-            : isPrivateGranted
-              ? 'private'
-              : suffix.visibility,
+          visibility: ownedByos ? ownedByos.mode : isPrivateGranted ? 'private' : suffix.visibility,
           ownedByViewer: true
         });
       }
@@ -182,10 +178,7 @@ export class PfsByosDriver implements RegistryDriver {
     return authorized;
   }
 
-  async checkAvailability(
-    upstreamSuffixId: string,
-    label: string
-  ): Promise<UpstreamAvailability> {
+  async checkAvailability(upstreamSuffixId: string, label: string): Promise<UpstreamAvailability> {
     const qs = new URLSearchParams({
       suffixId: upstreamSuffixId,
       label
@@ -251,18 +244,11 @@ export class PfsByosDriver implements RegistryDriver {
     return Array.isArray(data.contacts) ? data.contacts : [];
   }
 
-  async createContact(
-    contact: WhoisContactFields,
-    label?: string
-  ): Promise<UpstreamContact> {
-    const data = await this.request<{ contact: UpstreamContact }>(
-      'POST',
-      '/api/domains/contacts',
-      {
-        ...contact,
-        ...(label ? { label } : {})
-      }
-    );
+  async createContact(contact: WhoisContactFields, label?: string): Promise<UpstreamContact> {
+    const data = await this.request<{ contact: UpstreamContact }>('POST', '/api/domains/contacts', {
+      ...contact,
+      ...(label ? { label } : {})
+    });
     return data.contact;
   }
 
@@ -293,10 +279,7 @@ export class PfsByosDriver implements RegistryDriver {
     return data.domain;
   }
 
-  async suspendDomain(
-    upstreamDomainId: string,
-    reason?: string
-  ): Promise<UpstreamDomain> {
+  async suspendDomain(upstreamDomainId: string, reason?: string): Promise<UpstreamDomain> {
     const data = await this.request<{ domain: UpstreamDomain }>(
       'POST',
       `/api/domains/${encodeURIComponent(upstreamDomainId)}/suspend`,
@@ -321,5 +304,47 @@ export class PfsByosDriver implements RegistryDriver {
       {}
     );
     return { ok: true };
+  }
+
+  async listWebhooks(): Promise<{
+    webhooks: UpstreamWebhook[];
+    availableEvents: string[];
+  }> {
+    const data = await this.request<{
+      webhooks?: UpstreamWebhook[];
+      availableEvents?: string[];
+    }>('GET', '/api/me/webhooks');
+    return {
+      webhooks: Array.isArray(data.webhooks) ? data.webhooks : [],
+      availableEvents: Array.isArray(data.availableEvents) ? data.availableEvents : []
+    };
+  }
+
+  async createWebhook(
+    url: string,
+    events: string[]
+  ): Promise<{ webhook: { id: string; secret: string }; message?: string }> {
+    return this.request<{ webhook: { id: string; secret: string }; message?: string }>(
+      'POST',
+      '/api/me/webhooks',
+      { url, events }
+    );
+  }
+
+  async deleteWebhook(webhookId: string): Promise<{ ok: boolean }> {
+    await this.request<Record<string, unknown>>(
+      'DELETE',
+      `/api/me/webhooks/${encodeURIComponent(webhookId)}`
+    );
+    return { ok: true };
+  }
+
+  async testWebhook(webhookId: string): Promise<{ deliveryId: string }> {
+    const data = await this.request<{ deliveryId?: string }>(
+      'POST',
+      `/api/me/webhooks/${encodeURIComponent(webhookId)}/test`,
+      {}
+    );
+    return { deliveryId: data.deliveryId ?? '' };
   }
 }

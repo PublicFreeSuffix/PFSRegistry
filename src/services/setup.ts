@@ -7,16 +7,17 @@ import { hashPassword } from '@/core/auth/password';
 import { ApiError } from '@/core/auth/guards';
 import { eventBus } from '@/core/events/bus';
 import { ensureEventListenersRegistered } from '@/core/events/listeners';
-import type { setupWizardSchema } from '@/core/validation/domain';
-import { isSetupCompleted, setSettings } from './settings';
+import { setupWizardSchema } from '@/core/validation/domain';
+import { isSetupCompleted, setSettingsInTx } from './settings';
 
-export type SetupWizardInput = z.infer<typeof setupWizardSchema>;
+export type SetupWizardInput = z.input<typeof setupWizardSchema>;
 
 export async function runInitialSetup(
-  input: SetupWizardInput,
+  rawInput: SetupWizardInput,
   ipAddress?: string
 ): Promise<{ adminId: string; email: string }> {
   ensureEventListenersRegistered();
+  const input = setupWizardSchema.parse(rawInput);
 
   if (isSetupCompleted()) {
     throw new ApiError('System setup has already been completed', 409, 'setup_already_completed');
@@ -68,22 +69,31 @@ export async function runInitialSetup(
         .onConflictDoNothing()
         .run();
     }
-  });
 
-  setSettings({
-    'brand.name': input.brandName,
-    'brand.copyright': input.copyrightName,
-    'pfs.apiBaseUrl': input.pfsApiBaseUrl.replace(/\/+$/, ''),
-    'pfs.apiToken': input.pfsApiToken,
-    'quota.initialPerUser': input.initialUserQuota,
-    'invite.enabled': input.inviteEnabled,
-    'invite.onlyMode': input.inviteOnlyMode,
-    'invite.rewardQuota': input.inviteRewardQuota,
-    'links.telegram': input.telegramUrl,
-    'links.forum': input.forumUrl,
-    'links.homepage': input.homepageUrl,
-    'smtp.fromName': input.brandName,
-    'app.setupCompleted': true
+    setSettingsInTx(tx, {
+      'brand.name': input.brandName,
+      'brand.copyright': input.copyrightName,
+      'pfs.apiBaseUrl': input.pfsApiBaseUrl.replace(/\/+$/, ''),
+      'pfs.apiToken': input.pfsApiToken,
+      'pfs.webhookSecret': input.pfsWebhookSecret || '',
+      'pfs.webhookId': input.pfsWebhookId || '',
+      'pfs.webhookUrl': input.pfsWebhookUrl || '',
+      'quota.initialPerUser': input.initialUserQuota,
+      'invite.enabled': input.inviteEnabled,
+      'invite.onlyMode': input.inviteOnlyMode,
+      'invite.rewardQuota': input.inviteRewardQuota,
+      'links.telegram': input.telegramUrl,
+      'links.forum': input.forumUrl,
+      'links.homepage': input.homepageUrl,
+      'smtp.host': input.smtpHost || '',
+      'smtp.port': input.smtpPort ?? 587,
+      'smtp.secure': Boolean(input.smtpSecure),
+      'smtp.user': input.smtpUser || '',
+      'smtp.pass': input.smtpPass || '',
+      'smtp.fromEmail': input.smtpFromEmail || '',
+      'smtp.fromName': input.smtpFromName || input.brandName,
+      'app.setupCompleted': true
+    });
   });
 
   await eventBus.emit('user.registered', {

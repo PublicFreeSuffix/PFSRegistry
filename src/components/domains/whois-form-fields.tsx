@@ -36,13 +36,17 @@ export const EMPTY_WHOIS_FORM: WhoisFormValue = {
 
 export function WhoisFormFields({
   value,
-  onChange
+  onChange,
+  errors
 }: {
   value: WhoisFormValue;
   onChange: (next: WhoisFormValue) => void;
+  errors?: Record<string, string>;
 }) {
   const { dict } = useI18n();
   const set = (key: keyof WhoisFormValue, v: string) => onChange({ ...value, [key]: v });
+  const err = (key: keyof WhoisFormValue) =>
+    errors?.[key] ? <p className='text-destructive text-[11px]'>{errors[key]}</p> : null;
 
   return (
     <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
@@ -61,9 +65,11 @@ export function WhoisFormFields({
         <Input
           value={value.firstName}
           onChange={(e) => set('firstName', e.target.value)}
+          aria-invalid={Boolean(errors?.firstName)}
           required
           maxLength={80}
         />
+        {err('firstName')}
       </div>
 
       <div className='space-y-1'>
@@ -71,9 +77,11 @@ export function WhoisFormFields({
         <Input
           value={value.lastName}
           onChange={(e) => set('lastName', e.target.value)}
+          aria-invalid={Boolean(errors?.lastName)}
           required
           maxLength={80}
         />
+        {err('lastName')}
       </div>
 
       <div className='space-y-1 sm:col-span-2'>
@@ -82,9 +90,11 @@ export function WhoisFormFields({
           type='email'
           value={value.email}
           onChange={(e) => set('email', e.target.value)}
+          aria-invalid={Boolean(errors?.email)}
           required
           maxLength={255}
         />
+        {err('email')}
       </div>
 
       <div className='space-y-1'>
@@ -101,6 +111,7 @@ export function WhoisFormFields({
             </option>
           ))}
         </select>
+        {err('country')}
       </div>
 
       <div className='space-y-1'>
@@ -108,9 +119,11 @@ export function WhoisFormFields({
         <Input
           value={value.province}
           onChange={(e) => set('province', e.target.value)}
+          aria-invalid={Boolean(errors?.province)}
           required
           maxLength={80}
         />
+        {err('province')}
       </div>
 
       <div className='space-y-1'>
@@ -118,9 +131,11 @@ export function WhoisFormFields({
         <Input
           value={value.city}
           onChange={(e) => set('city', e.target.value)}
+          aria-invalid={Boolean(errors?.city)}
           required
           maxLength={80}
         />
+        {err('city')}
       </div>
 
       <div className='space-y-1'>
@@ -128,9 +143,11 @@ export function WhoisFormFields({
         <Input
           value={value.phone}
           onChange={(e) => set('phone', e.target.value)}
+          aria-invalid={Boolean(errors?.phone)}
           placeholder='+14155551234'
           maxLength={32}
         />
+        {err('phone')}
       </div>
 
       <div className='space-y-1 sm:col-span-2'>
@@ -140,6 +157,7 @@ export function WhoisFormFields({
           onChange={(e) => set('address1', e.target.value)}
           maxLength={160}
         />
+        {err('address1')}
       </div>
 
       <div className='space-y-1'>
@@ -149,6 +167,7 @@ export function WhoisFormFields({
           onChange={(e) => set('address2', e.target.value)}
           maxLength={160}
         />
+        {err('address2')}
       </div>
 
       <div className='space-y-1'>
@@ -156,9 +175,11 @@ export function WhoisFormFields({
         <Input
           value={value.fax}
           onChange={(e) => set('fax', e.target.value)}
+          aria-invalid={Boolean(errors?.fax)}
           placeholder='+14155551235'
           maxLength={32}
         />
+        {err('fax')}
       </div>
     </div>
   );

@@ -65,6 +65,8 @@ interface AdminSettingsData {
   pfsApiBaseUrl: string;
   pfsApiTokenMasked: string;
   pfsWebhookSecretMasked: string;
+  pfsWebhookId: string;
+  pfsWebhookUrl: string;
   initialUserQuota: number;
   inviteEnabled: boolean;
   inviteOnlyMode: boolean;
@@ -122,6 +124,9 @@ export function AdminConsoleClient() {
     smtpPass: ''
   });
   const [savingSettings, setSavingSettings] = useState(false);
+  const [provisioningWebhook, setProvisioningWebhook] = useState(false);
+  const [testingWebhook, setTestingWebhook] = useState(false);
+  const [conflictWebhookId, setConflictWebhookId] = useState<string | null>(null);
   const [testEmailTo, setTestEmailTo] = useState('');
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
 
@@ -215,10 +220,7 @@ export function AdminConsoleClient() {
   };
 
   const handleAdjustQuota = async (u: AdminUserRow) => {
-    const nextRaw = window.prompt(
-      `Set domain quota for ${u.email}:`,
-      String(u.domainQuota)
-    );
+    const nextRaw = window.prompt(`Set domain quota for ${u.email}:`, String(u.domainQuota));
     if (nextRaw === null) return;
     const domainQuota = Number.parseInt(nextRaw, 10);
     if (!Number.isFinite(domainQuota) || domainQuota < 0) return;
@@ -236,10 +238,7 @@ export function AdminConsoleClient() {
     }
   };
 
-  const handleDomainStatus = async (
-    d: AdminDomainRow,
-    status: 'active' | 'suspended'
-  ) => {
+  const handleDomainStatus = async (d: AdminDomainRow, status: 'active' | 'suspended') => {
     const suspendReason =
       status === 'suspended' ? (window.prompt('Suspend reason (optional):') ?? '') : undefined;
     const res = await fetch(`/api/admin/domains/${d.id}`, {
@@ -334,6 +333,7 @@ export function AdminConsoleClient() {
           pfsApiBaseUrl: settings.pfsApiBaseUrl,
           pfsApiToken: secretInputs.pfsApiToken || undefined,
           pfsWebhookSecret: secretInputs.pfsWebhookSecret || undefined,
+          pfsWebhookUrl: settings.pfsWebhookUrl || undefined,
           initialUserQuota: settings.initialUserQuota,
           inviteEnabled: settings.inviteEnabled,
           inviteOnlyMode: settings.inviteOnlyMode,
@@ -374,6 +374,84 @@ export function AdminConsoleClient() {
       }
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleProvisionWebhook = async () => {
+    if (!settings) return;
+    const targetUrl =
+      settings.pfsWebhookUrl.trim() ||
+      (typeof window !== 'undefined' ? `${window.location.origin}/api/webhooks/pfs` : '');
+    if (!targetUrl) {
+      toast.error('Enter a public HTTPS Webhook URL first');
+      return;
+    }
+    setProvisioningWebhook(true);
+    setConflictWebhookId(null);
+    try {
+      const res = await fetch('/api/setup/provision-webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          baseUrl: settings.pfsApiBaseUrl.trim() || undefined,
+          apiToken: secretInputs.pfsApiToken.trim() || undefined,
+          webhookUrl: targetUrl
+        })
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+        details?: { existingWebhookId?: string };
+      };
+      if (!res.ok || !data.ok) {
+        if (data.code === 'webhook_already_registered' && data.details?.existingWebhookId) {
+          setConflictWebhookId(data.details.existingWebhookId);
+        }
+        toast.error(data.error || 'Failed to register webhook');
+      } else {
+        toast.success('Webhook registered on MyBlogs and signing secret saved!');
+        void loadSettings();
+      }
+    } finally {
+      setProvisioningWebhook(false);
+    }
+  };
+
+  const handleReplaceUpstreamWebhook = async (existingId: string) => {
+    setProvisioningWebhook(true);
+    try {
+      const res = await fetch('/api/setup/provision-webhook', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ webhookId: existingId })
+      });
+      if (!res.ok) {
+        toast.error('Failed to delete existing upstream webhook');
+        return;
+      }
+      setConflictWebhookId(null);
+      setProvisioningWebhook(false);
+      await handleProvisionWebhook();
+    } finally {
+      setProvisioningWebhook(false);
+    }
+  };
+
+  const handleTestWebhook = async () => {
+    setTestingWebhook(true);
+    try {
+      const res = await fetch('/api/admin/webhook/test', { method: 'POST' });
+      const data = (await res.json()) as { ok?: boolean; deliveryId?: string; error?: string };
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || 'Failed to queue test webhook');
+      } else {
+        toast.success(
+          `Test ping queued (delivery ${data.deliveryId?.slice(0, 8) ?? ''}). Check Logs tab.`
+        );
+      }
+    } finally {
+      setTestingWebhook(false);
     }
   };
 
@@ -519,18 +597,14 @@ export function AdminConsoleClient() {
 
           <div className='space-y-2'>
             {domains.length === 0 ? (
-              <p className='text-muted-foreground py-8 text-center text-xs'>
-                {dict.common.noData}
-              </p>
+              <p className='text-muted-foreground py-8 text-center text-xs'>{dict.common.noData}</p>
             ) : (
               domains.map((d) => (
                 <Card key={d.id}>
                   <CardContent className='flex flex-col justify-between gap-3 p-3.5 sm:flex-row sm:items-center'>
                     <div className='min-w-0 space-y-1'>
                       <div className='flex flex-wrap items-center gap-1.5'>
-                        <span className='font-mono text-sm font-semibold'>
-                          {d.fqdnUnicode}
-                        </span>
+                        <span className='font-mono text-sm font-semibold'>{d.fqdnUnicode}</span>
                         <Badge
                           variant={d.status === 'suspended' ? 'destructive' : 'secondary'}
                           className='text-[10px]'
@@ -603,9 +677,7 @@ export function AdminConsoleClient() {
                     />
                     <div>
                       <div className='flex items-center gap-1.5'>
-                        <span className='font-mono text-sm font-semibold'>
-                          .{s.suffixUnicode}
-                        </span>
+                        <span className='font-mono text-sm font-semibold'>.{s.suffixUnicode}</span>
                         <Badge variant='outline' className='text-[10px]'>
                           {s.source}
                         </Badge>
@@ -616,9 +688,7 @@ export function AdminConsoleClient() {
                     </div>
                   </div>
                   <div className='flex items-center gap-2'>
-                    <span className='text-muted-foreground text-xs'>
-                      {dict.setup.maxPerUser}:
-                    </span>
+                    <span className='text-muted-foreground text-xs'>{dict.setup.maxPerUser}:</span>
                     <Button
                       size='sm'
                       variant='outline'
@@ -655,45 +725,35 @@ export function AdminConsoleClient() {
                     <Label className='text-xs'>{dict.setup.brandName}</Label>
                     <Input
                       value={settings.brandName}
-                      onChange={(e) =>
-                        setSettings({ ...settings, brandName: e.target.value })
-                      }
+                      onChange={(e) => setSettings({ ...settings, brandName: e.target.value })}
                     />
                   </div>
                   <div className='space-y-1'>
                     <Label className='text-xs'>{dict.setup.copyrightName}</Label>
                     <Input
                       value={settings.copyrightName}
-                      onChange={(e) =>
-                        setSettings({ ...settings, copyrightName: e.target.value })
-                      }
+                      onChange={(e) => setSettings({ ...settings, copyrightName: e.target.value })}
                     />
                   </div>
                   <div className='space-y-1 sm:col-span-2'>
                     <Label className='text-xs'>{dict.setup.homepageUrl}</Label>
                     <Input
                       value={settings.homepageUrl}
-                      onChange={(e) =>
-                        setSettings({ ...settings, homepageUrl: e.target.value })
-                      }
+                      onChange={(e) => setSettings({ ...settings, homepageUrl: e.target.value })}
                     />
                   </div>
                   <div className='space-y-1'>
                     <Label className='text-xs'>{dict.setup.telegramUrl}</Label>
                     <Input
                       value={settings.telegramUrl}
-                      onChange={(e) =>
-                        setSettings({ ...settings, telegramUrl: e.target.value })
-                      }
+                      onChange={(e) => setSettings({ ...settings, telegramUrl: e.target.value })}
                     />
                   </div>
                   <div className='space-y-1'>
                     <Label className='text-xs'>{dict.setup.forumUrl}</Label>
                     <Input
                       value={settings.forumUrl}
-                      onChange={(e) =>
-                        setSettings({ ...settings, forumUrl: e.target.value })
-                      }
+                      onChange={(e) => setSettings({ ...settings, forumUrl: e.target.value })}
                     />
                   </div>
                 </CardContent>
@@ -760,9 +820,7 @@ export function AdminConsoleClient() {
                     <Label className='text-xs'>{dict.setup.pfsBaseUrl}</Label>
                     <Input
                       value={settings.pfsApiBaseUrl}
-                      onChange={(e) =>
-                        setSettings({ ...settings, pfsApiBaseUrl: e.target.value })
-                      }
+                      onChange={(e) => setSettings({ ...settings, pfsApiBaseUrl: e.target.value })}
                     />
                   </div>
                   <div className='space-y-1'>
@@ -783,34 +841,92 @@ export function AdminConsoleClient() {
                       }
                     />
                   </div>
-                  <div className='space-y-1'>
-                    <Label className='text-xs'>
-                      PFS Webhook Signing Secret (whsec_...){' '}
-                      {settings.pfsWebhookSecretMasked && (
-                        <span className='text-muted-foreground font-mono'>
-                          ({settings.pfsWebhookSecretMasked})
-                        </span>
-                      )}
-                    </Label>
-                    <Input
-                      type='password'
-                      placeholder='Leave blank to keep existing secret'
-                      value={secretInputs.pfsWebhookSecret}
-                      onChange={(e) =>
-                        setSecretInputs({
-                          ...secretInputs,
-                          pfsWebhookSecret: e.target.value
-                        })
-                      }
-                    />
-                    <p className='text-muted-foreground text-[11px]'>
-                      Endpoint URL:{' '}
-                      <code className='font-mono'>
-                        {typeof window !== 'undefined'
-                          ? `${window.location.origin}/api/webhooks/pfs`
-                          : '/api/webhooks/pfs'}
-                      </code>
-                    </p>
+                  <div className='space-y-2 rounded-lg border p-3'>
+                    <div className='flex flex-wrap items-center justify-between gap-2'>
+                      <Label className='text-xs font-medium'>
+                        PFS Webhook Sync{' '}
+                        {settings.pfsWebhookId && (
+                          <span className='text-muted-foreground font-mono font-normal'>
+                            (ID: {settings.pfsWebhookId.slice(0, 8)}…)
+                          </span>
+                        )}
+                      </Label>
+                      <div className='flex flex-wrap gap-1.5'>
+                        <Button
+                          type='button'
+                          variant='outline'
+                          size='sm'
+                          disabled={provisioningWebhook}
+                          onClick={() => void handleProvisionWebhook()}
+                          className='h-7 text-xs'
+                        >
+                          {provisioningWebhook ? 'Registering…' : 'One-Click Register'}
+                        </Button>
+                        {settings.pfsWebhookId && (
+                          <Button
+                            type='button'
+                            variant='outline'
+                            size='sm'
+                            disabled={testingWebhook}
+                            onClick={() => void handleTestWebhook()}
+                            className='h-7 text-xs'
+                          >
+                            {testingWebhook ? 'Sending…' : 'Send Test Ping'}
+                          </Button>
+                        )}
+                        {conflictWebhookId && (
+                          <Button
+                            type='button'
+                            variant='destructive'
+                            size='sm'
+                            disabled={provisioningWebhook}
+                            onClick={() => void handleReplaceUpstreamWebhook(conflictWebhookId)}
+                            className='h-7 text-xs'
+                          >
+                            Replace Existing
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>Public Webhook Callback URL (HTTPS)</Label>
+                      <Input
+                        type='url'
+                        className='font-mono text-xs'
+                        placeholder={
+                          typeof window !== 'undefined'
+                            ? `${window.location.origin}/api/webhooks/pfs`
+                            : 'https://registry.example.org/api/webhooks/pfs'
+                        }
+                        value={settings.pfsWebhookUrl}
+                        onChange={(e) =>
+                          setSettings({ ...settings, pfsWebhookUrl: e.target.value })
+                        }
+                      />
+                    </div>
+
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>
+                        PFS Webhook Signing Secret (whsec_...){' '}
+                        {settings.pfsWebhookSecretMasked && (
+                          <span className='text-muted-foreground font-mono'>
+                            ({settings.pfsWebhookSecretMasked})
+                          </span>
+                        )}
+                      </Label>
+                      <Input
+                        type='password'
+                        placeholder='Auto-filled by One-Click Register or paste manually'
+                        value={secretInputs.pfsWebhookSecret}
+                        onChange={(e) =>
+                          setSecretInputs({
+                            ...secretInputs,
+                            pfsWebhookSecret: e.target.value
+                          })
+                        }
+                      />
+                    </div>
                   </div>
                   <div className='space-y-1'>
                     <Label className='text-xs'>
@@ -905,9 +1021,7 @@ export function AdminConsoleClient() {
                       <Label className='text-xs'>SMTP Host</Label>
                       <Input
                         value={settings.smtpHost}
-                        onChange={(e) =>
-                          setSettings({ ...settings, smtpHost: e.target.value })
-                        }
+                        onChange={(e) => setSettings({ ...settings, smtpHost: e.target.value })}
                         placeholder='smtp.example.com'
                       />
                     </div>
@@ -925,18 +1039,14 @@ export function AdminConsoleClient() {
                       <Label className='text-xs'>SMTP Username</Label>
                       <Input
                         value={settings.smtpUser}
-                        onChange={(e) =>
-                          setSettings({ ...settings, smtpUser: e.target.value })
-                        }
+                        onChange={(e) => setSettings({ ...settings, smtpUser: e.target.value })}
                       />
                     </div>
                     <div className='space-y-1'>
                       <Label className='text-xs'>
                         SMTP Password{' '}
                         {settings.smtpPassMasked && (
-                          <span className='text-muted-foreground'>
-                            ({settings.smtpPassMasked})
-                          </span>
+                          <span className='text-muted-foreground'>({settings.smtpPassMasked})</span>
                         )}
                       </Label>
                       <Input
@@ -962,9 +1072,7 @@ export function AdminConsoleClient() {
                       <Label className='text-xs'>From Name</Label>
                       <Input
                         value={settings.smtpFromName}
-                        onChange={(e) =>
-                          setSettings({ ...settings, smtpFromName: e.target.value })
-                        }
+                        onChange={(e) => setSettings({ ...settings, smtpFromName: e.target.value })}
                       />
                     </div>
                   </div>

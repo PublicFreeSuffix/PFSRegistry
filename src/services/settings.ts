@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   'pfs.apiBaseUrl': 'https://s.eus',
   'pfs.apiToken': '',
   'pfs.webhookSecret': '',
+  'pfs.webhookId': '',
+  'pfs.webhookUrl': '',
   'quota.initialPerUser': '2',
   'invite.enabled': 'true',
   'invite.onlyMode': 'false',
@@ -85,6 +87,26 @@ export function setSettings(entries: Record<string, string | number | boolean | 
   }
 }
 
+export function setSettingsInTx(
+  tx: Pick<ReturnType<typeof getDb>, 'insert'>,
+  entries: Record<string, string | number | boolean | undefined>
+): void {
+  const now = new Date();
+  for (const [key, val] of Object.entries(entries)) {
+    if (val === undefined) continue;
+    const rawValue = String(val);
+    const encrypted = ENCRYPTED_SETTING_KEYS.has(key);
+    const value = encrypted && rawValue ? encryptSecret(rawValue) : rawValue;
+    tx.insert(settings)
+      .values({ key, value, encrypted, updatedAt: now })
+      .onConflictDoUpdate({
+        target: settings.key,
+        set: { value, encrypted, updatedAt: now }
+      })
+      .run();
+  }
+}
+
 export function isSetupCompleted(): boolean {
   return getSettingBool('app.setupCompleted');
 }
@@ -147,6 +169,8 @@ export function getAdminSettingsSnapshot() {
     pfsApiTokenConfigured: Boolean(pfsToken),
     pfsWebhookSecretMasked: maskSecret(pfsWebhookSecret),
     pfsWebhookSecretConfigured: Boolean(pfsWebhookSecret),
+    pfsWebhookId: getSetting('pfs.webhookId'),
+    pfsWebhookUrl: getSetting('pfs.webhookUrl'),
     initialUserQuota: getSettingInt('quota.initialPerUser', 2),
     inviteEnabled: getSettingBool('invite.enabled'),
     inviteOnlyMode: getSettingBool('invite.onlyMode'),
@@ -158,13 +182,13 @@ export function getAdminSettingsSnapshot() {
     oauthGithubClientSecretMasked: maskSecret(ghSecret),
     oauthGithubConfigured: Boolean(
       (getSetting('oauth.github.clientId') || process.env.GITHUB_CLIENT_ID) &&
-        (ghSecret || process.env.GITHUB_CLIENT_SECRET)
+      (ghSecret || process.env.GITHUB_CLIENT_SECRET)
     ),
     oauthGoogleClientId: getSetting('oauth.google.clientId'),
     oauthGoogleClientSecretMasked: maskSecret(googleSecret),
     oauthGoogleConfigured: Boolean(
       (getSetting('oauth.google.clientId') || process.env.GOOGLE_CLIENT_ID) &&
-        (googleSecret || process.env.GOOGLE_CLIENT_SECRET)
+      (googleSecret || process.env.GOOGLE_CLIENT_SECRET)
     ),
     smtpHost: getSetting('smtp.host'),
     smtpPort: getSettingInt('smtp.port', 587),

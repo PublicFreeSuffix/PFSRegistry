@@ -6,13 +6,12 @@ import * as schema from '@/db/schema';
 import { resetDbForTests, runMigrations, setTestDb } from '@/db';
 import { MockRegistryDriver, setTestRegistryDriver } from '@/core/drivers/registry';
 import { setTestMailDriver, type MailMessage } from '@/core/drivers/mail';
-import {
-  signPfsWebhookPayload,
-  verifyPfsWebhookSignature
-} from '@/core/webhooks/pfs-verify';
+import { signPfsWebhookPayload, verifyPfsWebhookSignature } from '@/core/webhooks/pfs-verify';
 import { runInitialSetup } from '@/services/setup';
 import { completeOAuthSignIn } from '@/core/auth/oauth';
 import { countUserActiveDomains, registerUserDomain } from '@/services/domains';
+import { ApiError } from '@/core/auth/guards';
+import { getSetting } from '@/services/settings';
 import {
   processPfsWebhookEvent,
   reconcileAllDomainsFromUpstream,
@@ -38,11 +37,7 @@ describe('PFS Webhook HMAC verification', () => {
 
   it('accepts valid signature within 300s tolerance and rejects tampered/expired/wrong-secret', () => {
     const now = 1_700_000_000;
-    const { signatureHeader, timestampHeader } = signPfsWebhookPayload(
-      secret,
-      rawBody,
-      now
-    );
+    const { signatureHeader, timestampHeader } = signPfsWebhookPayload(secret, rawBody, now);
 
     expect(
       verifyPfsWebhookSignature(
@@ -189,8 +184,7 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
     });
     expect(s1.status).toBe('processed');
     expect(
-      db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get()
-        ?.status
+      db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get()?.status
     ).toBe('suspended');
 
     const dup = await processPfsWebhookEvent({
@@ -207,8 +201,7 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
       data: { domainId: domain.upstreamDomainId }
     });
     expect(
-      db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get()
-        ?.status
+      db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get()?.status
     ).toBe('active');
 
     // 3. domain:nsChanged
@@ -273,5 +266,121 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
     });
     expect(countUserActiveDomains(user.id)).toBe(0);
     expect(sentMails.some((m) => m.template === 'domain_released_webhook')).toBe(true);
+
+    // 8. ping event from MyBlogs test delivery is processed cleanly
+    const pingRes = await processPfsWebhookEvent({
+      deliveryId: 'del-ping-1',
+      event: 'ping',
+      data: { message: 'webhook test' }
+    });
+    expect(pingRes.status).toBe('processed');
+  });
+
+  it('provisions/tests/deletes upstream webhooks, persists atomic setup SMTP/Webhook, and returns createdContact on registration rollback', async () => {
+    const created = await mockDriver.createWebhook('https://reg.example.org/api/webhooks/pfs', [
+      'domain:suspended',
+      'domain:activated'
+    ]);
+    expect(created.webhook.id).toBeTruthy();
+    expect(created.webhook.secret).toMatch(/^whsec_/);
+
+    // Duplicate URL rejected with 409
+    await expect(
+      mockDriver.createWebhook('https://reg.example.org/api/webhooks/pfs', ['domain:suspended'])
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    const ping = await mockDriver.testWebhook(created.webhook.id);
+    expect(ping.deliveryId).toBeTruthy();
+
+    await runInitialSetup({
+      adminName: 'Admin',
+      adminEmail: 'admin@example.org',
+      adminPassword: 'strongpassword123',
+      brandName: 'TestReg',
+      copyrightName: '© TestReg',
+      pfsApiBaseUrl: 'mock://local',
+      pfsApiToken: 'mbt_test_token_1234',
+      pfsWebhookSecret: created.webhook.secret,
+      pfsWebhookId: created.webhook.id,
+      pfsWebhookUrl: 'https://reg.example.org/api/webhooks/pfs',
+      initialUserQuota: 2,
+      inviteEnabled: true,
+      inviteOnlyMode: false,
+      inviteRewardQuota: 1,
+      telegramUrl: '',
+      forumUrl: '',
+      homepageUrl: '',
+      smtpHost: 'smtp.example.org',
+      smtpPort: 465,
+      smtpSecure: true,
+      smtpUser: 'mailer',
+      smtpPass: 'secret-smtp-pass',
+      smtpFromEmail: 'noreply@example.org',
+      smtpFromName: 'TestReg Mailer',
+      suffixes: [
+        {
+          upstreamSuffixId: mockDriver.suffixes[0].id,
+          suffix: mockDriver.suffixes[0].suffix,
+          suffixUnicode: mockDriver.suffixes[0].suffixUnicode,
+          source: 'byos',
+          enabled: true,
+          maxPerUser: null,
+          minLabelLength: 1,
+          maxLabelLength: 63,
+          externalNsForbidden: false,
+          dnssecAvailable: false
+        }
+      ]
+    });
+
+    expect(getSetting('pfs.webhookSecret')).toBe(created.webhook.secret);
+    expect(getSetting('pfs.webhookId')).toBe(created.webhook.id);
+    expect(getSetting('smtp.host')).toBe('smtp.example.org');
+    expect(getSetting('smtp.pass')).toBe('secret-smtp-pass');
+
+    // Rollback/reuse test: attempt to register reserved label 'admin' with a NEW WHOIS contact
+    const { user } = await completeOAuthSignIn({
+      profile: {
+        provider: 'github',
+        providerAccountId: 'gh-rollback-1',
+        email: 'rollback@example.org',
+        name: 'Rollback User',
+        avatarUrl: null,
+        username: 'rollback'
+      }
+    });
+    const suffixRow = db.select().from(schema.suffixes).get()!;
+
+    let caught: unknown;
+    try {
+      await registerUserDomain({
+        user,
+        suffixId: suffixRow.id,
+        label: 'admin',
+        years: 1,
+        nameservers: ['ns1.example.com', 'ns2.example.com'],
+        whois: {
+          contact: {
+            firstName: 'Roll',
+            lastName: 'Back',
+            email: 'rollback@example.org',
+            country: 'US',
+            province: 'CA',
+            city: 'LA'
+          }
+        }
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    const apiErr = caught as ApiError;
+    expect(apiErr.code).toBe('domain_reserved');
+    expect(apiErr.details?.createdContact).toBeTruthy();
+
+    await mockDriver.deleteWebhook(created.webhook.id);
+    const listed = await mockDriver.listWebhooks();
+    expect(listed.webhooks.length).toBe(0);
   });
 });

@@ -10,7 +10,7 @@ import {
   type User,
   type WhoisContact
 } from '@/db/schema';
-import { getRegistryDriver } from '@/core/drivers/registry';
+import { getRegistryDriver, RegistryDriverError } from '@/core/drivers/registry';
 import { ApiError } from '@/core/auth/guards';
 import { eventBus } from '@/core/events/bus';
 import { ensureEventListenersRegistered } from '@/core/events/listeners';
@@ -76,9 +76,7 @@ export function serializeDomain(
     registeredAt: row.registeredAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
     renewable:
-      row.status !== 'suspended' &&
-      row.status !== 'released' &&
-      isDomainRenewable(row.expiresAt),
+      row.status !== 'suspended' && row.status !== 'released' && isDomainRenewable(row.expiresAt),
     whois: contact
       ? {
           id: contact.id,
@@ -105,7 +103,11 @@ export async function checkDomainAvailability(suffixId: string, rawLabel: string
   const db = getDb();
   const suffixRow = db.select().from(suffixes).where(eq(suffixes.id, suffixId)).get();
   if (!suffixRow || !suffixRow.enabled) {
-    throw new ApiError('Selected suffix is not available for registration', 404, 'suffix_unavailable');
+    throw new ApiError(
+      'Selected suffix is not available for registration',
+      404,
+      'suffix_unavailable'
+    );
   }
 
   const label = rawLabel.trim().toLowerCase();
@@ -213,9 +215,7 @@ export async function registerUserDomain(params: {
   label: string;
   years: number;
   nameservers?: string[];
-  whois:
-    | { contactId: string }
-    | { contact: WhoisContactFields; label?: string };
+  whois: { contactId: string } | { contact: WhoisContactFields; label?: string };
   ipAddress?: string;
 }) {
   ensureEventListenersRegistered();
@@ -264,15 +264,13 @@ export async function registerUserDomain(params: {
 
   // Resolve or create WHOIS Holder contact via PFS API
   let contactRow: WhoisContact;
+  let newlyCreatedContact: WhoisContact | null = null;
   if ('contactId' in params.whois && params.whois.contactId) {
     const existing = db
       .select()
       .from(whoisContacts)
       .where(
-        and(
-          eq(whoisContacts.id, params.whois.contactId),
-          eq(whoisContacts.userId, params.user.id)
-        )
+        and(eq(whoisContacts.id, params.whois.contactId), eq(whoisContacts.userId, params.user.id))
       )
       .get();
     if (!existing) {
@@ -285,22 +283,58 @@ export async function registerUserDomain(params: {
       contact: params.whois.contact,
       label: params.whois.label
     });
+    newlyCreatedContact = contactRow;
   } else {
     throw new ApiError('WHOIS holder information is required', 400, 'whois_required');
   }
 
   // Register domain upstream via PFS BYOS API
   const driver = getRegistryDriver();
-  const { domain: upstreamDomain } = await driver.registerDomain({
-    suffixId: suffixRow.upstreamSuffixId,
-    label,
-    years: params.years,
-    ...(suffixRow.externalNsForbidden ? {} : { nameservers: params.nameservers }),
-    whois: { contactId: contactRow.upstreamContactId },
-    agreePfsRegistration: true,
-    agreePfsAup: true,
-    agreeByosRegistration: true
-  });
+  let upstreamDomain: Awaited<ReturnType<typeof driver.registerDomain>>['domain'];
+  try {
+    const res = await driver.registerDomain({
+      suffixId: suffixRow.upstreamSuffixId,
+      label,
+      years: params.years,
+      ...(suffixRow.externalNsForbidden ? {} : { nameservers: params.nameservers }),
+      whois: { contactId: contactRow.upstreamContactId },
+      agreePfsRegistration: true,
+      agreePfsAup: true,
+      agreeByosRegistration: true
+    });
+    upstreamDomain = res.domain;
+  } catch (err) {
+    // Rollback/recovery aid: if we already created a WHOIS holder contact upstream & locally,
+    // return its reference so the client can reuse it on retry instead of creating duplicate contacts.
+    const statusCode =
+      err instanceof RegistryDriverError && err.statusCode >= 400 && err.statusCode < 600
+        ? err.statusCode
+        : err instanceof ApiError
+          ? err.statusCode
+          : 502;
+    const code =
+      err instanceof RegistryDriverError || err instanceof ApiError
+        ? err.code
+        : 'upstream_registration_failed';
+    const message = err instanceof Error ? err.message : 'Domain registration failed upstream';
+
+    if (newlyCreatedContact) {
+      throw new ApiError(message, statusCode, code, {
+        createdContact: {
+          id: newlyCreatedContact.id,
+          handle: newlyCreatedContact.handle,
+          label: newlyCreatedContact.label,
+          firstName: newlyCreatedContact.firstName,
+          lastName: newlyCreatedContact.lastName,
+          email: newlyCreatedContact.email,
+          country: newlyCreatedContact.country,
+          province: newlyCreatedContact.province,
+          city: newlyCreatedContact.city
+        }
+      });
+    }
+    throw err;
+  }
 
   const now = new Date();
   const domainId = crypto.randomUUID();
@@ -382,17 +416,18 @@ export async function updateUserDomainNs(params: {
     throw new ApiError('Domain not found', 404, 'domain_not_found');
   }
   if (row.domain.status === 'suspended' || row.domain.status === 'released') {
-    throw new ApiError('Cannot update nameservers for a suspended or released domain', 409, 'domain_locked');
+    throw new ApiError(
+      'Cannot update nameservers for a suspended or released domain',
+      409,
+      'domain_locked'
+    );
   }
   if (row.suffix?.externalNsForbidden) {
     throw new ApiError('Nameservers are managed automatically for this suffix', 403, 'ns_managed');
   }
 
   const driver = getRegistryDriver();
-  const updated = await driver.updateNameservers(
-    row.domain.upstreamDomainId,
-    params.nameservers
-  );
+  const updated = await driver.updateNameservers(row.domain.upstreamDomainId, params.nameservers);
 
   db.update(domains)
     .set({
@@ -440,7 +475,11 @@ export async function renewUserDomain(params: {
     throw new ApiError('Domain not found', 404, 'domain_not_found');
   }
   if (row.domain.status === 'suspended' || row.domain.status === 'released') {
-    throw new ApiError('Suspended or released domains cannot be renewed', 409, 'domain_not_renewable');
+    throw new ApiError(
+      'Suspended or released domains cannot be renewed',
+      409,
+      'domain_not_renewable'
+    );
   }
   if (!isDomainRenewable(row.domain.expiresAt)) {
     throw new ApiError(
@@ -783,10 +822,7 @@ export async function adminUpdateDomain(params: {
 
   if (params.nameservers?.length) {
     const driver = getRegistryDriver();
-    const updated = await driver.updateNameservers(
-      domain.upstreamDomainId,
-      params.nameservers
-    );
+    const updated = await driver.updateNameservers(domain.upstreamDomainId, params.nameservers);
     db.update(domains)
       .set({
         nameserversJson: JSON.stringify(updated.nameservers),

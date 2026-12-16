@@ -25,6 +25,8 @@ export async function PATCH(req: Request) {
       'brand.name': body.brandName,
       'brand.copyright': body.copyrightName,
       'pfs.apiBaseUrl': body.pfsApiBaseUrl ? body.pfsApiBaseUrl.replace(/\/+$/, '') : undefined,
+      'pfs.webhookId': body.pfsWebhookId,
+      'pfs.webhookUrl': body.pfsWebhookUrl,
       'quota.initialPerUser': body.initialUserQuota,
       'invite.enabled': body.inviteEnabled,
       'invite.onlyMode': body.inviteOnlyMode,

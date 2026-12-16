@@ -8,7 +8,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly statusCode: number = 400,
-    public readonly code: string = 'bad_request'
+    public readonly code: string = 'bad_request',
+    public readonly details?: Record<string, unknown>
   ) {
     super(message);
     this.name = 'ApiError';
@@ -37,7 +38,11 @@ export async function requireAdmin(): Promise<User> {
 export function handleApiError(err: unknown): NextResponse {
   if (err instanceof ApiError) {
     return NextResponse.json(
-      { error: err.message, code: err.code },
+      {
+        error: err.message,
+        code: err.code,
+        ...(err.details ? { details: err.details } : {})
+      },
       { status: err.statusCode }
     );
   }

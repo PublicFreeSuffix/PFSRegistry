@@ -1,14 +1,7 @@
 import crypto from 'node:crypto';
 import { and, eq, ne } from 'drizzle-orm';
 import { getDb } from '@/db';
-import {
-  domains,
-  emailLogs,
-  suffixes,
-  users,
-  webhookDeliveries,
-  whoisContacts
-} from '@/db/schema';
+import { domains, emailLogs, suffixes, users, webhookDeliveries, whoisContacts } from '@/db/schema';
 import { getRegistryDriver } from '@/core/drivers/registry';
 import {
   buildDomainActivatedEmail,
@@ -68,9 +61,7 @@ export async function syncSingleDomainFromUpstream(domainId: string) {
       expiresAt: nextExpiresAt,
       nameserversJson: nextNameserversJson,
       syncStatus: upstream.syncStatus,
-      ...(upstream.status === 'active'
-        ? { suspendReason: null, suspendedByBan: false }
-        : {}),
+      ...(upstream.status === 'active' ? { suspendReason: null, suspendedByBan: false } : {}),
       updatedAt: now
     })
     .where(eq(domains.id, row.domain.id))
@@ -185,6 +176,12 @@ export async function processPfsWebhookEvent(
   const upstreamContactId = typeof data.contactId === 'string' ? data.contactId : null;
 
   try {
+    // Ping / health test delivery from MyBlogs POST /api/me/webhooks/[id]/test
+    if (envelope.event === 'ping') {
+      recordDelivery('processed', 'Webhook ping verified');
+      return { status: 'processed', summary: 'Webhook ping verified' };
+    }
+
     // Contact-level events
     if (envelope.event === 'domain:contactVerified' && upstreamContactId) {
       const contact = db
@@ -339,6 +336,7 @@ export async function processPfsWebhookEvent(
       }
 
       case 'domain:renewed':
+      case 'domain:transferred':
       case 'domain:contactChanged': {
         await syncSingleDomainFromUpstream(domainRow.id).catch(() => {});
         recordDelivery('processed', `Synced ${domainRow.fqdn} on ${envelope.event}`);
@@ -385,8 +383,7 @@ export async function sendExpiryReminders(now = new Date()): Promise<{
     if (!matchedThreshold) continue;
 
     // Pick the tightest threshold (1 -> 7 -> 30)
-    const tightest =
-      daysLeft <= 1 ? 1 : daysLeft <= 7 ? 7 : 30;
+    const tightest = daysLeft <= 1 ? 1 : daysLeft <= 7 ? 7 : 30;
     const expiryDateTag = domain.expiresAt.toISOString().slice(0, 10);
     const templateKey = `domain_expiring_${tightest}d:${domain.id}:${expiryDateTag}`;
 
