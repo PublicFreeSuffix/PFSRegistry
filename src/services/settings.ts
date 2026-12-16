@@ -5,6 +5,7 @@ import { decryptSecret, encryptSecret, maskSecret } from '@/core/crypto/secrets'
 
 export const ENCRYPTED_SETTING_KEYS = new Set<string>([
   'pfs.apiToken',
+  'pfs.webhookSecret',
   'oauth.github.clientSecret',
   'oauth.google.clientSecret',
   'smtp.pass'
@@ -16,6 +17,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   'brand.copyright': '© PFS Registry. All rights reserved.',
   'pfs.apiBaseUrl': 'https://s.eus',
   'pfs.apiToken': '',
+  'pfs.webhookSecret': '',
   'quota.initialPerUser': '2',
   'invite.enabled': 'true',
   'invite.onlyMode': 'false',
@@ -132,6 +134,7 @@ export function getPublicSiteConfig(): PublicSiteConfig {
 
 export function getAdminSettingsSnapshot() {
   const pfsToken = getSetting('pfs.apiToken');
+  const pfsWebhookSecret = getSetting('pfs.webhookSecret');
   const ghSecret = getSetting('oauth.github.clientSecret');
   const googleSecret = getSetting('oauth.google.clientSecret');
   const smtpPass = getSetting('smtp.pass');
@@ -142,6 +145,8 @@ export function getAdminSettingsSnapshot() {
     pfsApiBaseUrl: getSetting('pfs.apiBaseUrl'),
     pfsApiTokenMasked: maskSecret(pfsToken),
     pfsApiTokenConfigured: Boolean(pfsToken),
+    pfsWebhookSecretMasked: maskSecret(pfsWebhookSecret),
+    pfsWebhookSecretConfigured: Boolean(pfsWebhookSecret),
     initialUserQuota: getSettingInt('quota.initialPerUser', 2),
     inviteEnabled: getSettingBool('invite.enabled'),
     inviteOnlyMode: getSettingBool('invite.onlyMode'),

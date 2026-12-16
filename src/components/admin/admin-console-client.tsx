@@ -64,6 +64,7 @@ interface AdminSettingsData {
   copyrightName: string;
   pfsApiBaseUrl: string;
   pfsApiTokenMasked: string;
+  pfsWebhookSecretMasked: string;
   initialUserQuota: number;
   inviteEnabled: boolean;
   inviteOnlyMode: boolean;
@@ -92,6 +93,8 @@ interface LogEntry {
   ipAddress?: string | null;
   recipient?: string;
   template?: string;
+  event?: string;
+  summary?: string | null;
   status?: string;
   error?: string | null;
 }
@@ -105,6 +108,7 @@ export function AdminConsoleClient() {
 
   const [domains, setDomains] = useState<AdminDomainRow[]>([]);
   const [domainSearch, setDomainSearch] = useState('');
+  const [syncingDomains, setSyncingDomains] = useState(false);
 
   const [suffixes, setSuffixes] = useState<AdminSuffixRow[]>([]);
   const [syncingSuffixes, setSyncingSuffixes] = useState(false);
@@ -112,6 +116,7 @@ export function AdminConsoleClient() {
   const [settings, setSettings] = useState<AdminSettingsData | null>(null);
   const [secretInputs, setSecretInputs] = useState({
     pfsApiToken: '',
+    pfsWebhookSecret: '',
     oauthGithubClientSecret: '',
     oauthGoogleClientSecret: '',
     smtpPass: ''
@@ -122,6 +127,7 @@ export function AdminConsoleClient() {
 
   const [auditLogs, setAuditLogs] = useState<LogEntry[]>([]);
   const [emailLogs, setEmailLogs] = useState<LogEntry[]>([]);
+  const [webhookLogs, setWebhookLogs] = useState<LogEntry[]>([]);
 
   const loadUsers = useCallback(async (q = '') => {
     const res = await fetch(`/api/admin/users?q=${encodeURIComponent(q)}`);
@@ -161,9 +167,11 @@ export function AdminConsoleClient() {
       const data = (await res.json()) as {
         auditLogs: LogEntry[];
         emailLogs: LogEntry[];
+        webhookDeliveries?: LogEntry[];
       };
       setAuditLogs(data.auditLogs);
       setEmailLogs(data.emailLogs);
+      setWebhookLogs(data.webhookDeliveries ?? []);
     }
   }, []);
 
@@ -247,6 +255,29 @@ export function AdminConsoleClient() {
     }
   };
 
+  const handleSyncAllDomains = async () => {
+    setSyncingDomains(true);
+    try {
+      const res = await fetch('/api/admin/domains/sync', { method: 'POST' });
+      const data = (await res.json()) as {
+        total?: number;
+        updated?: number;
+        failed?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        toast.error(data.error || 'Sync failed');
+      } else {
+        toast.success(
+          `Synced ${data.total ?? 0} domain(s): ${data.updated ?? 0} updated, ${data.failed ?? 0} failed`
+        );
+        void loadDomains(domainSearch);
+      }
+    } finally {
+      setSyncingDomains(false);
+    }
+  };
+
   const handleSyncSuffixes = async () => {
     setSyncingSuffixes(true);
     try {
@@ -302,6 +333,7 @@ export function AdminConsoleClient() {
           copyrightName: settings.copyrightName,
           pfsApiBaseUrl: settings.pfsApiBaseUrl,
           pfsApiToken: secretInputs.pfsApiToken || undefined,
+          pfsWebhookSecret: secretInputs.pfsWebhookSecret || undefined,
           initialUserQuota: settings.initialUserQuota,
           inviteEnabled: settings.inviteEnabled,
           inviteOnlyMode: settings.inviteOnlyMode,
@@ -333,6 +365,7 @@ export function AdminConsoleClient() {
         if (data.settings) setSettings(data.settings);
         setSecretInputs({
           pfsApiToken: '',
+          pfsWebhookSecret: '',
           oauthGithubClientSecret: '',
           oauthGoogleClientSecret: '',
           smtpPass: ''
@@ -462,14 +495,26 @@ export function AdminConsoleClient() {
 
         {/* DOMAINS TAB */}
         <TabsContent value='domains' className='space-y-3'>
-          <div className='relative'>
-            <Search className='text-muted-foreground absolute top-2.5 left-3 h-4 w-4' />
-            <Input
-              value={domainSearch}
-              onChange={(e) => setDomainSearch(e.target.value)}
-              placeholder={dict.common.search}
-              className='pl-9 text-xs'
-            />
+          <div className='flex gap-2'>
+            <div className='relative flex-1'>
+              <Search className='text-muted-foreground absolute top-2.5 left-3 h-4 w-4' />
+              <Input
+                value={domainSearch}
+                onChange={(e) => setDomainSearch(e.target.value)}
+                placeholder={dict.common.search}
+                className='pl-9 text-xs'
+              />
+            </div>
+            <Button
+              size='sm'
+              variant='outline'
+              onClick={() => void handleSyncAllDomains()}
+              disabled={syncingDomains}
+              className='shrink-0 gap-1.5 text-xs'
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncingDomains ? 'animate-spin' : ''}`} />
+              {dict.domains.syncBtn}
+            </Button>
           </div>
 
           <div className='space-y-2'>
@@ -740,6 +785,35 @@ export function AdminConsoleClient() {
                   </div>
                   <div className='space-y-1'>
                     <Label className='text-xs'>
+                      PFS Webhook Signing Secret (whsec_...){' '}
+                      {settings.pfsWebhookSecretMasked && (
+                        <span className='text-muted-foreground font-mono'>
+                          ({settings.pfsWebhookSecretMasked})
+                        </span>
+                      )}
+                    </Label>
+                    <Input
+                      type='password'
+                      placeholder='Leave blank to keep existing secret'
+                      value={secretInputs.pfsWebhookSecret}
+                      onChange={(e) =>
+                        setSecretInputs({
+                          ...secretInputs,
+                          pfsWebhookSecret: e.target.value
+                        })
+                      }
+                    />
+                    <p className='text-muted-foreground text-[11px]'>
+                      Endpoint URL:{' '}
+                      <code className='font-mono'>
+                        {typeof window !== 'undefined'
+                          ? `${window.location.origin}/api/webhooks/pfs`
+                          : '/api/webhooks/pfs'}
+                      </code>
+                    </p>
+                  </div>
+                  <div className='space-y-1'>
+                    <Label className='text-xs'>
                       Suspended / Hold Nameservers (optional, comma-separated)
                     </Label>
                     <Input
@@ -934,6 +1008,36 @@ export function AdminConsoleClient() {
 
         {/* LOGS TAB */}
         <TabsContent value='logs' className='space-y-4'>
+          <Card>
+            <CardHeader className='pb-2'>
+              <CardTitle className='text-sm'>Inbound PFS Webhook Deliveries</CardTitle>
+            </CardHeader>
+            <CardContent className='divide-y text-xs'>
+              {webhookLogs.length === 0 ? (
+                <p className='text-muted-foreground py-4 text-center'>{dict.common.noData}</p>
+              ) : (
+                webhookLogs.map((log) => (
+                  <div key={log.id} className='flex items-center justify-between py-2'>
+                    <div className='min-w-0'>
+                      <div className='truncate font-mono font-medium'>{log.event}</div>
+                      {(log.summary || log.error) && (
+                        <div className='text-muted-foreground truncate text-[11px]'>
+                          {log.error || log.summary}
+                        </div>
+                      )}
+                    </div>
+                    <Badge
+                      variant={log.status === 'processed' ? 'secondary' : 'outline'}
+                      className='ml-2 shrink-0 text-[10px]'
+                    >
+                      {log.status}
+                    </Badge>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader className='pb-2'>
               <CardTitle className='text-sm'>Email Delivery Logs</CardTitle>

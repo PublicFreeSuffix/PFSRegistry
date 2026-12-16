@@ -312,6 +312,107 @@ export function buildAccountBannedEmail(params: {
   };
 }
 
+export function buildDomainActivatedEmail(params: {
+  name: string;
+  fqdn: string;
+}): EmailTemplateOutput {
+  const meta = getBaseSiteMeta();
+  const title = `Domain Reactivated: ${params.fqdn}`;
+  const intro = `Hi ${params.name}, your domain has been reactivated and DNS delegation is being restored.`;
+  return {
+    subject: `[${meta.brandName}] Domain reactivated: ${params.fqdn}`,
+    html: renderEmailLayout({
+      ...meta,
+      badge: 'Active',
+      badgeTone: 'success',
+      title,
+      intro,
+      details: [{ label: 'Domain', value: params.fqdn, mono: true }],
+      ctaLabel: 'Manage My Domains',
+      ctaUrl: meta.appUrl ? `${meta.appUrl}/domains` : undefined
+    }),
+    text: `${title}\n\n${intro}`
+  };
+}
+
+export function buildDomainExpiredEmail(params: {
+  name: string;
+  fqdn: string;
+  expiresAt?: string;
+}): EmailTemplateOutput {
+  const meta = getBaseSiteMeta();
+  const title = `Domain Expired: ${params.fqdn}`;
+  const intro = `Hi ${params.name}, your domain has expired and DNS delegation has been paused. Please renew it during the grace period to restore service.`;
+  return {
+    subject: `[${meta.brandName}] Action required: ${params.fqdn} has expired`,
+    html: renderEmailLayout({
+      ...meta,
+      badge: 'Expired',
+      badgeTone: 'warning',
+      title,
+      intro,
+      details: [
+        { label: 'Domain', value: params.fqdn, mono: true },
+        ...(params.expiresAt ? [{ label: 'Expired At', value: params.expiresAt }] : [])
+      ],
+      ctaLabel: 'Renew Now (+12 Months)',
+      ctaUrl: meta.appUrl ? `${meta.appUrl}/domains` : undefined
+    }),
+    text: `${title}\n\n${intro}`
+  };
+}
+
+export function buildDomainReleasedEmail(params: {
+  name: string;
+  fqdn: string;
+}): EmailTemplateOutput {
+  const meta = getBaseSiteMeta();
+  const title = `Domain Released: ${params.fqdn}`;
+  const intro = `Hi ${params.name}, this domain has been released from your account and your registration quota has been freed.`;
+  return {
+    subject: `[${meta.brandName}] Domain released: ${params.fqdn}`,
+    html: renderEmailLayout({
+      ...meta,
+      badge: 'Released',
+      badgeTone: 'neutral',
+      title,
+      intro,
+      details: [{ label: 'Domain', value: params.fqdn, mono: true }],
+      ctaLabel: 'Search New Domains',
+      ctaUrl: meta.appUrl || undefined
+    }),
+    text: `${title}\n\n${intro}`
+  };
+}
+
+export function buildDomainExpiringReminderEmail(params: {
+  name: string;
+  fqdn: string;
+  daysRemaining: number;
+  expiresAt: string;
+}): EmailTemplateOutput {
+  const meta = getBaseSiteMeta();
+  const title = `Domain Expiring Soon (${params.daysRemaining}d): ${params.fqdn}`;
+  const intro = `Hi ${params.name}, your domain will expire in ${params.daysRemaining} day(s). You can renew it for free (+12 months) right now from your control panel.`;
+  return {
+    subject: `[${meta.brandName}] Renewal reminder: ${params.fqdn} expires in ${params.daysRemaining} day(s)`,
+    html: renderEmailLayout({
+      ...meta,
+      badge: `Expires in ${params.daysRemaining}d`,
+      badgeTone: 'warning',
+      title,
+      intro,
+      details: [
+        { label: 'Domain', value: params.fqdn, mono: true },
+        { label: 'Expires At', value: params.expiresAt }
+      ],
+      ctaLabel: 'Renew +12 Months',
+      ctaUrl: meta.appUrl ? `${meta.appUrl}/domains` : undefined
+    }),
+    text: `${title}\n\n${intro}\nExpires At: ${params.expiresAt}`
+  };
+}
+
 export function buildTestEmail(): EmailTemplateOutput {
   const meta = getBaseSiteMeta();
   const title = 'SMTP Configuration Verified';

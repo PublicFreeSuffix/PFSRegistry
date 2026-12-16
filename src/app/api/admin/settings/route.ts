@@ -47,6 +47,9 @@ export async function PATCH(req: Request) {
     if (body.pfsApiToken && body.pfsApiToken.trim().length > 0) {
       updates['pfs.apiToken'] = body.pfsApiToken.trim();
     }
+    if (body.pfsWebhookSecret && body.pfsWebhookSecret.trim().length > 0) {
+      updates['pfs.webhookSecret'] = body.pfsWebhookSecret.trim();
+    }
     if (body.oauthGithubClientSecret && body.oauthGithubClientSecret.trim().length > 0) {
       updates['oauth.github.clientSecret'] = body.oauthGithubClientSecret.trim();
     }

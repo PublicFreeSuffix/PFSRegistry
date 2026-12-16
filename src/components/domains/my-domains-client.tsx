@@ -129,6 +129,26 @@ export function MyDomainsClient({
     }
   };
 
+  const handleSyncDomain = async (domain: UserDomainItem) => {
+    setBusyId(domain.id);
+    try {
+      const res = await fetch(`/api/domains/${domain.id}/sync`, { method: 'POST' });
+      const data = (await res.json()) as { domain?: UserDomainItem; error?: string };
+      if (!res.ok) {
+        toast.error(data.error || 'Sync failed');
+      } else if (data.domain) {
+        setDomains((prev) =>
+          prev.map((item) => (item.id === domain.id ? data.domain! : item))
+        );
+        toast.success('Synced latest status from PFS');
+      }
+    } catch {
+      toast.error('Network error');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const handleResendWhois = async (domain: UserDomainItem) => {
     setBusyId(domain.id);
     try {
@@ -362,14 +382,26 @@ export function MyDomainsClient({
                   )}
 
                   {domain.status !== 'released' && (
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      onClick={() => openWhoisDialog(domain)}
-                      className='h-8 text-xs'
-                    >
-                      {dict.domains.editWhoisTitle}
-                    </Button>
+                    <>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        onClick={() => openWhoisDialog(domain)}
+                        className='h-8 text-xs'
+                      >
+                        {dict.domains.editWhoisTitle}
+                      </Button>
+                      <Button
+                        size='sm'
+                        variant='ghost'
+                        disabled={busyId === domain.id}
+                        onClick={() => void handleSyncDomain(domain)}
+                        className='h-8 gap-1 text-xs'
+                      >
+                        <RefreshCw className='h-3 w-3' />
+                        {dict.domains.syncBtn}
+                      </Button>
+                    </>
                   )}
                 </div>
 

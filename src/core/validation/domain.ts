@@ -161,6 +161,7 @@ export const adminSettingsUpdateSchema = z.object({
   copyrightName: z.string().trim().min(1).max(120).optional(),
   pfsApiBaseUrl: safeHttpUrlSchema.optional(),
   pfsApiToken: z.string().trim().optional(),
+  pfsWebhookSecret: z.string().trim().optional(),
   initialUserQuota: z.coerce.number().int().min(0).max(1000).optional(),
   inviteEnabled: z.boolean().optional(),
   inviteOnlyMode: z.boolean().optional(),

@@ -285,6 +285,26 @@ export const auditLogs = sqliteTable(
   ]
 );
 
+/**
+ * Inbound PFS webhook delivery ledger (idempotent by deliveryId).
+ */
+export const webhookDeliveries = sqliteTable(
+  'webhook_deliveries',
+  {
+    id: text('id').primaryKey(),
+    deliveryId: text('delivery_id').notNull(),
+    event: text('event').notNull(),
+    status: text('status', { enum: ['processed', 'ignored', 'failed'] }).notNull(),
+    summary: text('summary'),
+    error: text('error'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull()
+  },
+  (t) => [
+    uniqueIndex('webhook_deliveries_delivery_id_idx').on(t.deliveryId),
+    index('webhook_deliveries_created_at_idx').on(t.createdAt)
+  ]
+);
+
 export type User = typeof users.$inferSelect;
 export type Suffix = typeof suffixes.$inferSelect;
 export type WhoisContact = typeof whoisContacts.$inferSelect;
@@ -292,3 +312,4 @@ export type Domain = typeof domains.$inferSelect;
 export type Referral = typeof referrals.$inferSelect;
 export type EmailLog = typeof emailLogs.$inferSelect;
 export type AuditLog = typeof auditLogs.$inferSelect;
+export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
