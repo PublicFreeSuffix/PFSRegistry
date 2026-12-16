@@ -1,0 +1,40 @@
+import { NextResponse } from 'next/server';
+import { desc } from 'drizzle-orm';
+import { getDb } from '@/db';
+import { auditLogs, emailLogs } from '@/db/schema';
+import { handleApiError, requireAdmin } from '@/core/auth/guards';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  try {
+    await requireAdmin();
+    const db = getDb();
+    const audits = db
+      .select()
+      .from(auditLogs)
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(50)
+      .all();
+
+    const emails = db
+      .select()
+      .from(emailLogs)
+      .orderBy(desc(emailLogs.createdAt))
+      .limit(50)
+      .all();
+
+    return NextResponse.json({
+      auditLogs: audits.map((a) => ({
+        ...a,
+        createdAt: a.createdAt.toISOString()
+      })),
+      emailLogs: emails.map((e) => ({
+        ...e,
+        createdAt: e.createdAt.toISOString()
+      }))
+    });
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

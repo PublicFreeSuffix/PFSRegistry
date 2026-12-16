@@ -1,0 +1,197 @@
+'use client';
+
+import React from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useTheme } from 'next-themes';
+import {
+  Globe,
+  LogOut,
+  Moon,
+  Shield,
+  Sun,
+  UserPlus,
+  Search,
+  Layers,
+  ExternalLink
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { LanguageSwitcher, useI18n } from '@/components/i18n/i18n-provider';
+import type { PublicSiteConfig } from '@/services/settings';
+import { cn } from '@/lib/utils';
+
+export interface ShellUser {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  role: 'user' | 'admin';
+  domainQuota: number;
+  usedDomains: number;
+  inviteCode: string;
+}
+
+export function NarrowShell({
+  site,
+  user,
+  children
+}: {
+  site: PublicSiteConfig;
+  user: ShellUser | null;
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { dict } = useI18n();
+  const { resolvedTheme, setTheme } = useTheme();
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.push('/');
+    router.refresh();
+  };
+
+  const navItems = [
+    { href: '/', label: dict.nav.home, icon: Search, show: true },
+    { href: '/domains', label: dict.nav.domains, icon: Layers, show: Boolean(user) },
+    {
+      href: '/invites',
+      label: dict.nav.invites,
+      icon: UserPlus,
+      show: Boolean(user && site.inviteEnabled)
+    },
+    {
+      href: '/admin',
+      label: dict.nav.admin,
+      icon: Shield,
+      show: user?.role === 'admin'
+    }
+  ].filter((item) => item.show);
+
+  return (
+    <div className='bg-background text-foreground flex min-h-dvh flex-col'>
+      {/* Sticky narrow 650px header */}
+      <header className='bg-background/90 sticky top-0 z-40 border-b backdrop-blur-md'>
+        <div className='mx-auto flex h-14 w-full max-w-[650px] items-center justify-between gap-2 px-4'>
+          <Link
+            href='/'
+            className='flex items-center gap-2 font-semibold tracking-tight transition-opacity hover:opacity-80'
+          >
+            <span className='bg-primary text-primary-foreground flex h-7 w-7 items-center justify-center rounded-lg'>
+              <Globe className='h-4 w-4' />
+            </span>
+            <span className='truncate text-sm sm:text-base'>{site.brandName}</span>
+          </Link>
+
+          <div className='flex items-center gap-1'>
+            <LanguageSwitcher />
+            <Button
+              variant='ghost'
+              size='icon'
+              className='h-8 w-8'
+              aria-label='Toggle theme'
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+            >
+              <Sun className='h-4 w-4 scale-100 rotate-0 transition-all dark:scale-0 dark:-rotate-90' />
+              <Moon className='absolute h-4 w-4 scale-0 rotate-90 transition-all dark:scale-100 dark:rotate-0' />
+            </Button>
+
+            {user ? (
+              <Button
+                variant='ghost'
+                size='sm'
+                onClick={handleLogout}
+                className='h-8 gap-1.5 px-2 text-xs'
+                title={user.email}
+              >
+                <LogOut className='h-3.5 w-3.5' />
+                <span className='hidden sm:inline'>{dict.nav.signOut}</span>
+              </Button>
+            ) : (
+              <Link href='/auth/signin'>
+                <Button size='sm' className='h-8 px-3 text-xs'>
+                  {dict.nav.signIn}
+                </Button>
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {/* Minimal navigation strip inside 650px container */}
+        {navItems.length > 1 && (
+          <nav className='border-t'>
+            <div className='mx-auto flex w-full max-w-[650px] items-center gap-1 overflow-x-auto px-4 py-1.5'>
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active =
+                  item.href === '/'
+                    ? pathname === '/'
+                    : pathname.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={cn(
+                      'inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                      active
+                        ? 'bg-secondary text-secondary-foreground'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    )}
+                  >
+                    <Icon className='h-3.5 w-3.5' />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          </nav>
+        )}
+      </header>
+
+      {/* Main 650px narrow content container */}
+      <main className='mx-auto w-full max-w-[650px] flex-1 px-4 py-6'>{children}</main>
+
+      {/* Clean 650px footer */}
+      <footer className='border-t py-6'>
+        <div className='mx-auto flex w-full max-w-[650px] flex-col items-center justify-between gap-3 px-4 text-xs text-muted-foreground sm:flex-row'>
+          <div className='flex flex-wrap items-center justify-center gap-4'>
+            {site.homepageUrl && (
+              <a
+                href={site.homepageUrl}
+                target='_blank'
+                rel='noopener noreferrer'
+                className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
+              >
+                {dict.nav.homepage}
+                <ExternalLink className='h-3 w-3' />
+              </a>
+            )}
+            {site.forumUrl && (
+              <a
+                href={site.forumUrl}
+                target='_blank'
+                rel='noopener noreferrer'
+                className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
+              >
+                {dict.nav.forum}
+                <ExternalLink className='h-3 w-3' />
+              </a>
+            )}
+            {site.telegramUrl && (
+              <a
+                href={site.telegramUrl}
+                target='_blank'
+                rel='noopener noreferrer'
+                className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
+              >
+                {dict.nav.telegram}
+                <ExternalLink className='h-3 w-3' />
+              </a>
+            )}
+          </div>
+          <div className='text-center sm:text-right'>{site.copyrightName}</div>
+        </div>
+      </footer>
+    </div>
+  );
+}

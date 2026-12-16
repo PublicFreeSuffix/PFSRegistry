@@ -1,0 +1,81 @@
+{
+  "name": "pfs-registry",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Free Domain Name Subregistry Control Panel powered by PFS BYOS API",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix && oxfmt --write . '!**/*.md' '!**/*.yml' '!**/*.yaml'",
+    "format": "oxfmt --write . '!**/*.md' '!**/*.yml' '!**/*.yaml'",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --import tsx src/db/migrate.ts",
+    "db:studio": "drizzle-kit studio",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "@base-ui/utils": "0.5.0",
+    "@shadcn/helpers": "^0.2.0",
+    "@shadcn/react": "^0.3.1",
+    "@tabler/icons-react": "^3.52.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tanstack/react-query": "^5.108.2",
+    "bcryptjs": "^3.0.2",
+    "better-sqlite3": "^12.2.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.4.0",
+    "drizzle-orm": "^0.44.5",
+    "lucide-react": "^0.511.0",
+    "motion": "^14.14.0",
+    "next": "16.4.6",
+    "next-themes": "^0.4.6",
+    "nextjs-toploader": "^3.9.17",
+    "nodemailer": "^7.0.3",
+    "nuqs": "^2.10.3",
+    "postcss": "8.5.30",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "sharp": "^0.35.5",
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.1",
+    "tailwindcss": "^4.3.5",
+    "tailwindcss-animate": "^1.0.7",
+    "uuid": "^14.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "24.19.2",
+    "@types/nodemailer": "^6.4.17",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "drizzle-kit": "^0.31.4",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.1",
+    "oxfmt": "^0.73.0",
+    "oxlint": "^1.94.0",
+    "tsx": "^4.19.4",
+    "tw-animate-css": "^1.4.0",
+    "typescript": "7.0.2",
+    "vitest": "^3.2.4"
+  },
+  "overrides": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "postcss": "8.5.30",
+    "sharp": "^0.35.5"
+  },
+  "lint-staged": {
+    "!(scripts)/**/*.{js,jsx,tsx,ts,css,less,scss,sass}": [
+      "oxfmt --write"
+    ]
+  }
+}

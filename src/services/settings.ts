@@ -1,0 +1,174 @@
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/db';
+import { settings } from '@/db/schema';
+import { decryptSecret, encryptSecret, maskSecret } from '@/core/crypto/secrets';
+
+export const ENCRYPTED_SETTING_KEYS = new Set<string>([
+  'pfs.apiToken',
+  'oauth.github.clientSecret',
+  'oauth.google.clientSecret',
+  'smtp.pass'
+]);
+
+export const DEFAULT_SETTINGS: Record<string, string> = {
+  'app.setupCompleted': 'false',
+  'brand.name': 'PFS Registry',
+  'brand.copyright': '© PFS Registry. All rights reserved.',
+  'pfs.apiBaseUrl': 'https://s.eus',
+  'pfs.apiToken': '',
+  'quota.initialPerUser': '2',
+  'invite.enabled': 'true',
+  'invite.onlyMode': 'false',
+  'invite.rewardQuota': '1',
+  'links.telegram': '',
+  'links.forum': '',
+  'links.homepage': '',
+  'oauth.github.clientId': '',
+  'oauth.github.clientSecret': '',
+  'oauth.google.clientId': '',
+  'oauth.google.clientSecret': '',
+  'smtp.host': '',
+  'smtp.port': '587',
+  'smtp.secure': 'false',
+  'smtp.user': '',
+  'smtp.pass': '',
+  'smtp.fromEmail': '',
+  'smtp.fromName': 'PFS Registry',
+  'domains.suspendedNameservers': ''
+};
+
+export function getSetting(key: string): string {
+  const db = getDb();
+  const row = db.select().from(settings).where(eq(settings.key, key)).get();
+  if (!row) {
+    return DEFAULT_SETTINGS[key] ?? '';
+  }
+  if (row.encrypted) {
+    try {
+      return decryptSecret(row.value);
+    } catch {
+      return '';
+    }
+  }
+  return row.value;
+}
+
+export function getSettingBool(key: string): boolean {
+  return getSetting(key) === 'true';
+}
+
+export function getSettingInt(key: string, fallback = 0): number {
+  const n = Number.parseInt(getSetting(key), 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function setSetting(key: string, rawValue: string): void {
+  const db = getDb();
+  const encrypted = ENCRYPTED_SETTING_KEYS.has(key);
+  const value = encrypted && rawValue ? encryptSecret(rawValue) : rawValue;
+  const now = new Date();
+  db.insert(settings)
+    .values({ key, value, encrypted, updatedAt: now })
+    .onConflictDoUpdate({
+      target: settings.key,
+      set: { value, encrypted, updatedAt: now }
+    })
+    .run();
+}
+
+export function setSettings(entries: Record<string, string | number | boolean | undefined>): void {
+  for (const [key, val] of Object.entries(entries)) {
+    if (val === undefined) continue;
+    setSetting(key, String(val));
+  }
+}
+
+export function isSetupCompleted(): boolean {
+  return getSettingBool('app.setupCompleted');
+}
+
+export interface PublicSiteConfig {
+  setupCompleted: boolean;
+  brandName: string;
+  copyrightName: string;
+  initialUserQuota: number;
+  inviteEnabled: boolean;
+  inviteOnlyMode: boolean;
+  inviteRewardQuota: number;
+  telegramUrl: string;
+  forumUrl: string;
+  homepageUrl: string;
+  oauthProviders: {
+    github: boolean;
+    google: boolean;
+  };
+}
+
+export function getPublicSiteConfig(): PublicSiteConfig {
+  const githubId = getSetting('oauth.github.clientId') || process.env.GITHUB_CLIENT_ID || '';
+  const githubSecret =
+    getSetting('oauth.github.clientSecret') || process.env.GITHUB_CLIENT_SECRET || '';
+  const googleId = getSetting('oauth.google.clientId') || process.env.GOOGLE_CLIENT_ID || '';
+  const googleSecret =
+    getSetting('oauth.google.clientSecret') || process.env.GOOGLE_CLIENT_SECRET || '';
+
+  return {
+    setupCompleted: isSetupCompleted(),
+    brandName: getSetting('brand.name') || 'PFS Registry',
+    copyrightName: getSetting('brand.copyright') || '© PFS Registry',
+    initialUserQuota: getSettingInt('quota.initialPerUser', 2),
+    inviteEnabled: getSettingBool('invite.enabled'),
+    inviteOnlyMode: getSettingBool('invite.onlyMode'),
+    inviteRewardQuota: getSettingInt('invite.rewardQuota', 1),
+    telegramUrl: getSetting('links.telegram'),
+    forumUrl: getSetting('links.forum'),
+    homepageUrl: getSetting('links.homepage'),
+    oauthProviders: {
+      github: Boolean(githubId && githubSecret),
+      google: Boolean(googleId && googleSecret)
+    }
+  };
+}
+
+export function getAdminSettingsSnapshot() {
+  const pfsToken = getSetting('pfs.apiToken');
+  const ghSecret = getSetting('oauth.github.clientSecret');
+  const googleSecret = getSetting('oauth.google.clientSecret');
+  const smtpPass = getSetting('smtp.pass');
+
+  return {
+    brandName: getSetting('brand.name'),
+    copyrightName: getSetting('brand.copyright'),
+    pfsApiBaseUrl: getSetting('pfs.apiBaseUrl'),
+    pfsApiTokenMasked: maskSecret(pfsToken),
+    pfsApiTokenConfigured: Boolean(pfsToken),
+    initialUserQuota: getSettingInt('quota.initialPerUser', 2),
+    inviteEnabled: getSettingBool('invite.enabled'),
+    inviteOnlyMode: getSettingBool('invite.onlyMode'),
+    inviteRewardQuota: getSettingInt('invite.rewardQuota', 1),
+    telegramUrl: getSetting('links.telegram'),
+    forumUrl: getSetting('links.forum'),
+    homepageUrl: getSetting('links.homepage'),
+    oauthGithubClientId: getSetting('oauth.github.clientId'),
+    oauthGithubClientSecretMasked: maskSecret(ghSecret),
+    oauthGithubConfigured: Boolean(
+      (getSetting('oauth.github.clientId') || process.env.GITHUB_CLIENT_ID) &&
+        (ghSecret || process.env.GITHUB_CLIENT_SECRET)
+    ),
+    oauthGoogleClientId: getSetting('oauth.google.clientId'),
+    oauthGoogleClientSecretMasked: maskSecret(googleSecret),
+    oauthGoogleConfigured: Boolean(
+      (getSetting('oauth.google.clientId') || process.env.GOOGLE_CLIENT_ID) &&
+        (googleSecret || process.env.GOOGLE_CLIENT_SECRET)
+    ),
+    smtpHost: getSetting('smtp.host'),
+    smtpPort: getSettingInt('smtp.port', 587),
+    smtpSecure: getSettingBool('smtp.secure'),
+    smtpUser: getSetting('smtp.user'),
+    smtpPassMasked: maskSecret(smtpPass),
+    smtpPassConfigured: Boolean(smtpPass),
+    smtpFromEmail: getSetting('smtp.fromEmail'),
+    smtpFromName: getSetting('smtp.fromName'),
+    suspendedNameservers: getSetting('domains.suspendedNameservers')
+  };
+}

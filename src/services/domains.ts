@@ -1,0 +1,765 @@
+import crypto from 'node:crypto';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { getDb } from '@/db';
+import {
+  domains,
+  suffixes,
+  users,
+  whoisContacts,
+  type Domain,
+  type User,
+  type WhoisContact
+} from '@/db/schema';
+import { getRegistryDriver } from '@/core/drivers/registry';
+import { ApiError } from '@/core/auth/guards';
+import { eventBus } from '@/core/events/bus';
+import { ensureEventListenersRegistered } from '@/core/events/listeners';
+import {
+  isDomainRenewable,
+  RENEWAL_EXTEND_MONTHS,
+  type WhoisContactFields
+} from '@/core/validation/domain';
+import { getSetting } from './settings';
+
+export function countUserActiveDomains(userId: string): number {
+  const db = getDb();
+  const row = db
+    .select({ count: sql<number>`count(*)` })
+    .from(domains)
+    .where(and(eq(domains.userId, userId), ne(domains.status, 'released')))
+    .get();
+  return Number(row?.count ?? 0);
+}
+
+export function countUserDomainsInSuffix(userId: string, suffixId: string): number {
+  const db = getDb();
+  const row = db
+    .select({ count: sql<number>`count(*)` })
+    .from(domains)
+    .where(
+      and(
+        eq(domains.userId, userId),
+        eq(domains.suffixId, suffixId),
+        ne(domains.status, 'released')
+      )
+    )
+    .get();
+  return Number(row?.count ?? 0);
+}
+
+export function serializeDomain(
+  row: Domain,
+  contact?: WhoisContact | null,
+  suffixRow?: { suffix: string; externalNsForbidden: boolean } | null
+) {
+  let nameservers: string[] = [];
+  try {
+    nameservers = JSON.parse(row.nameserversJson) as string[];
+  } catch {
+    nameservers = [];
+  }
+
+  return {
+    id: row.id,
+    userId: row.userId,
+    suffixId: row.suffixId,
+    suffix: suffixRow?.suffix ?? '',
+    externalNsForbidden: suffixRow?.externalNsForbidden ?? false,
+    upstreamDomainId: row.upstreamDomainId,
+    label: row.label,
+    fqdn: row.fqdn,
+    fqdnUnicode: row.fqdnUnicode,
+    status: row.status,
+    nameservers,
+    suspendReason: row.suspendReason,
+    syncStatus: row.syncStatus,
+    registeredAt: row.registeredAt.toISOString(),
+    expiresAt: row.expiresAt.toISOString(),
+    renewable:
+      row.status !== 'suspended' &&
+      row.status !== 'released' &&
+      isDomainRenewable(row.expiresAt),
+    whois: contact
+      ? {
+          id: contact.id,
+          upstreamContactId: contact.upstreamContactId,
+          handle: contact.handle,
+          label: contact.label,
+          firstName: contact.firstName,
+          lastName: contact.lastName,
+          email: contact.email,
+          country: contact.country,
+          province: contact.province,
+          city: contact.city,
+          address1: contact.address1,
+          address2: contact.address2,
+          phone: contact.phone,
+          fax: contact.fax,
+          verifiedAt: contact.verifiedAt ? contact.verifiedAt.toISOString() : null
+        }
+      : null
+  };
+}
+
+export async function checkDomainAvailability(suffixId: string, rawLabel: string) {
+  const db = getDb();
+  const suffixRow = db.select().from(suffixes).where(eq(suffixes.id, suffixId)).get();
+  if (!suffixRow || !suffixRow.enabled) {
+    throw new ApiError('Selected suffix is not available for registration', 404, 'suffix_unavailable');
+  }
+
+  const label = rawLabel.trim().toLowerCase();
+  if (label.length < suffixRow.minLabelLength || label.length > suffixRow.maxLabelLength) {
+    throw new ApiError(
+      `Domain label must be between ${suffixRow.minLabelLength} and ${suffixRow.maxLabelLength} characters`,
+      400,
+      'invalid_label_length'
+    );
+  }
+
+  const fqdn = `${label}.${suffixRow.suffix}`;
+  const localTaken = db
+    .select({ id: domains.id })
+    .from(domains)
+    .where(and(eq(domains.fqdn, fqdn), ne(domains.status, 'released')))
+    .get();
+
+  if (localTaken) {
+    return {
+      available: false,
+      label,
+      fqdn,
+      fqdnUnicode: `${label}.${suffixRow.suffixUnicode}`,
+      reason: 'taken' as const,
+      suffix: {
+        id: suffixRow.id,
+        suffix: suffixRow.suffix,
+        suffixUnicode: suffixRow.suffixUnicode,
+        externalNsForbidden: suffixRow.externalNsForbidden,
+        maxPerUser: suffixRow.maxPerUser
+      }
+    };
+  }
+
+  const driver = getRegistryDriver();
+  const result = await driver.checkAvailability(suffixRow.upstreamSuffixId, label);
+
+  return {
+    available: result.available,
+    label: result.label,
+    fqdn: result.fqdn,
+    fqdnUnicode: result.fqdnUnicode,
+    reason: result.reason,
+    suffix: {
+      id: suffixRow.id,
+      suffix: suffixRow.suffix,
+      suffixUnicode: suffixRow.suffixUnicode,
+      externalNsForbidden: suffixRow.externalNsForbidden,
+      maxPerUser: suffixRow.maxPerUser
+    }
+  };
+}
+
+export function listUserContacts(userId: string): WhoisContact[] {
+  const db = getDb();
+  return db
+    .select()
+    .from(whoisContacts)
+    .where(eq(whoisContacts.userId, userId))
+    .orderBy(desc(whoisContacts.createdAt))
+    .all();
+}
+
+export async function createLocalAndUpstreamContact(params: {
+  userId: string;
+  contact: WhoisContactFields;
+  label?: string;
+}): Promise<WhoisContact> {
+  const driver = getRegistryDriver();
+  const upstream = await driver.createContact(params.contact, params.label);
+  const db = getDb();
+  const now = new Date();
+  const id = crypto.randomUUID();
+
+  db.insert(whoisContacts)
+    .values({
+      id,
+      userId: params.userId,
+      upstreamContactId: upstream.id,
+      handle: upstream.handle,
+      label: upstream.label,
+      firstName: upstream.firstName,
+      lastName: upstream.lastName,
+      email: upstream.email,
+      country: upstream.country,
+      province: upstream.province,
+      city: upstream.city,
+      address1: upstream.address1,
+      address2: upstream.address2,
+      phone: upstream.phone,
+      fax: upstream.fax,
+      verifiedAt: upstream.verifiedAt ? new Date(upstream.verifiedAt) : null,
+      createdAt: now,
+      updatedAt: now
+    })
+    .run();
+
+  return db.select().from(whoisContacts).where(eq(whoisContacts.id, id)).get()!;
+}
+
+export async function registerUserDomain(params: {
+  user: User;
+  suffixId: string;
+  label: string;
+  years: number;
+  nameservers?: string[];
+  whois:
+    | { contactId: string }
+    | { contact: WhoisContactFields; label?: string };
+  ipAddress?: string;
+}) {
+  ensureEventListenersRegistered();
+  const db = getDb();
+
+  const suffixRow = db.select().from(suffixes).where(eq(suffixes.id, params.suffixId)).get();
+  if (!suffixRow || !suffixRow.enabled) {
+    throw new ApiError('This suffix is not accepting registrations', 403, 'suffix_disabled');
+  }
+
+  const label = params.label.trim().toLowerCase();
+  if (label.length < suffixRow.minLabelLength || label.length > suffixRow.maxLabelLength) {
+    throw new ApiError(
+      `Domain label must be between ${suffixRow.minLabelLength} and ${suffixRow.maxLabelLength} characters`,
+      400,
+      'invalid_label_length'
+    );
+  }
+
+  // Enforce global user domain quota
+  const currentTotal = countUserActiveDomains(params.user.id);
+  if (currentTotal >= params.user.domainQuota) {
+    throw new ApiError(
+      `Domain quota exceeded (${currentTotal}/${params.user.domainQuota})`,
+      403,
+      'quota_exceeded'
+    );
+  }
+
+  // Enforce per-suffix max per user quota
+  if (suffixRow.maxPerUser !== null && suffixRow.maxPerUser !== undefined) {
+    const suffixUsed = countUserDomainsInSuffix(params.user.id, suffixRow.id);
+    if (suffixUsed >= suffixRow.maxPerUser) {
+      throw new ApiError(
+        `Per-suffix limit reached for .${suffixRow.suffix} (${suffixUsed}/${suffixRow.maxPerUser})`,
+        403,
+        'suffix_quota_exceeded'
+      );
+    }
+  }
+
+  // Enforce NS requirement when suffix allows external NS
+  if (!suffixRow.externalNsForbidden && (!params.nameservers || params.nameservers.length < 2)) {
+    throw new ApiError('Please provide 2 to 4 nameservers', 400, 'nameservers_required');
+  }
+
+  // Resolve or create WHOIS Holder contact via PFS API
+  let contactRow: WhoisContact;
+  if ('contactId' in params.whois && params.whois.contactId) {
+    const existing = db
+      .select()
+      .from(whoisContacts)
+      .where(
+        and(
+          eq(whoisContacts.id, params.whois.contactId),
+          eq(whoisContacts.userId, params.user.id)
+        )
+      )
+      .get();
+    if (!existing) {
+      throw new ApiError('Selected WHOIS holder was not found', 404, 'contact_not_found');
+    }
+    contactRow = existing;
+  } else if ('contact' in params.whois && params.whois.contact) {
+    contactRow = await createLocalAndUpstreamContact({
+      userId: params.user.id,
+      contact: params.whois.contact,
+      label: params.whois.label
+    });
+  } else {
+    throw new ApiError('WHOIS holder information is required', 400, 'whois_required');
+  }
+
+  // Register domain upstream via PFS BYOS API
+  const driver = getRegistryDriver();
+  const { domain: upstreamDomain } = await driver.registerDomain({
+    suffixId: suffixRow.upstreamSuffixId,
+    label,
+    years: params.years,
+    ...(suffixRow.externalNsForbidden ? {} : { nameservers: params.nameservers }),
+    whois: { contactId: contactRow.upstreamContactId },
+    agreePfsRegistration: true,
+    agreePfsAup: true,
+    agreeByosRegistration: true
+  });
+
+  const now = new Date();
+  const domainId = crypto.randomUUID();
+  const registeredAt = new Date(upstreamDomain.registeredAt);
+  const expiresAt = new Date(upstreamDomain.expiresAt);
+
+  db.insert(domains)
+    .values({
+      id: domainId,
+      userId: params.user.id,
+      suffixId: suffixRow.id,
+      contactId: contactRow.id,
+      upstreamDomainId: upstreamDomain.id,
+      label,
+      fqdn: upstreamDomain.fqdn,
+      fqdnUnicode: upstreamDomain.fqdnUnicode,
+      status: upstreamDomain.status,
+      nameserversJson: JSON.stringify(upstreamDomain.nameservers),
+      syncStatus: upstreamDomain.syncStatus,
+      registeredAt,
+      expiresAt,
+      createdAt: now,
+      updatedAt: now
+    })
+    .run();
+
+  const saved = db.select().from(domains).where(eq(domains.id, domainId)).get()!;
+
+  await eventBus.emit('domain.registered', {
+    userId: params.user.id,
+    userEmail: params.user.email,
+    userName: params.user.name,
+    domainId: saved.id,
+    fqdn: saved.fqdn,
+    years: params.years,
+    expiresAt: saved.expiresAt.toISOString(),
+    nameservers: upstreamDomain.nameservers,
+    ipAddress: params.ipAddress
+  });
+
+  return serializeDomain(saved, contactRow, suffixRow);
+}
+
+export function listUserDomains(userId: string) {
+  const db = getDb();
+  const rows = db
+    .select({
+      domain: domains,
+      contact: whoisContacts,
+      suffix: suffixes
+    })
+    .from(domains)
+    .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
+    .leftJoin(suffixes, eq(domains.suffixId, suffixes.id))
+    .where(and(eq(domains.userId, userId), ne(domains.status, 'released')))
+    .orderBy(desc(domains.createdAt))
+    .all();
+
+  return rows.map((r) => serializeDomain(r.domain, r.contact, r.suffix));
+}
+
+export async function updateUserDomainNs(params: {
+  user: User;
+  domainId: string;
+  nameservers: string[];
+  ipAddress?: string;
+}) {
+  ensureEventListenersRegistered();
+  const db = getDb();
+  const row = db
+    .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
+    .from(domains)
+    .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
+    .leftJoin(suffixes, eq(domains.suffixId, suffixes.id))
+    .where(and(eq(domains.id, params.domainId), eq(domains.userId, params.user.id)))
+    .get();
+
+  if (!row) {
+    throw new ApiError('Domain not found', 404, 'domain_not_found');
+  }
+  if (row.domain.status === 'suspended' || row.domain.status === 'released') {
+    throw new ApiError('Cannot update nameservers for a suspended or released domain', 409, 'domain_locked');
+  }
+  if (row.suffix?.externalNsForbidden) {
+    throw new ApiError('Nameservers are managed automatically for this suffix', 403, 'ns_managed');
+  }
+
+  const driver = getRegistryDriver();
+  const updated = await driver.updateNameservers(
+    row.domain.upstreamDomainId,
+    params.nameservers
+  );
+
+  db.update(domains)
+    .set({
+      nameserversJson: JSON.stringify(updated.nameservers),
+      syncStatus: updated.syncStatus,
+      updatedAt: new Date()
+    })
+    .where(eq(domains.id, row.domain.id))
+    .run();
+
+  const refreshed = db.select().from(domains).where(eq(domains.id, row.domain.id)).get()!;
+
+  await eventBus.emit('domain.ns_updated', {
+    userId: params.user.id,
+    userEmail: params.user.email,
+    userName: params.user.name,
+    domainId: refreshed.id,
+    fqdn: refreshed.fqdn,
+    nameservers: updated.nameservers,
+    ipAddress: params.ipAddress
+  });
+
+  return serializeDomain(refreshed, row.contact, row.suffix);
+}
+
+/**
+ * Renews a domain by +12 months ONLY if remaining validity is strictly < 12 months.
+ */
+export async function renewUserDomain(params: {
+  user: User;
+  domainId: string;
+  ipAddress?: string;
+}) {
+  ensureEventListenersRegistered();
+  const db = getDb();
+  const row = db
+    .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
+    .from(domains)
+    .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
+    .leftJoin(suffixes, eq(domains.suffixId, suffixes.id))
+    .where(and(eq(domains.id, params.domainId), eq(domains.userId, params.user.id)))
+    .get();
+
+  if (!row) {
+    throw new ApiError('Domain not found', 404, 'domain_not_found');
+  }
+  if (row.domain.status === 'suspended' || row.domain.status === 'released') {
+    throw new ApiError('Suspended or released domains cannot be renewed', 409, 'domain_not_renewable');
+  }
+  if (!isDomainRenewable(row.domain.expiresAt)) {
+    throw new ApiError(
+      'Domain can only be renewed when remaining validity is less than 12 months',
+      409,
+      'renew_too_early'
+    );
+  }
+
+  const driver = getRegistryDriver();
+  const renewed = await driver.renewDomain(
+    row.domain.upstreamDomainId,
+    RENEWAL_EXTEND_MONTHS,
+    crypto.randomUUID()
+  );
+
+  const newExpiresAt = new Date(renewed.newExpiresAt);
+  db.update(domains)
+    .set({
+      status: renewed.domain.status,
+      expiresAt: newExpiresAt,
+      updatedAt: new Date()
+    })
+    .where(eq(domains.id, row.domain.id))
+    .run();
+
+  const refreshed = db.select().from(domains).where(eq(domains.id, row.domain.id)).get()!;
+
+  await eventBus.emit('domain.renewed', {
+    userId: params.user.id,
+    userEmail: params.user.email,
+    userName: params.user.name,
+    domainId: refreshed.id,
+    fqdn: refreshed.fqdn,
+    months: RENEWAL_EXTEND_MONTHS,
+    newExpiresAt: newExpiresAt.toISOString(),
+    ipAddress: params.ipAddress
+  });
+
+  return serializeDomain(refreshed, row.contact, row.suffix);
+}
+
+/**
+ * Updates the WHOIS Holder contact associated with a domain via PFS API.
+ */
+export async function updateUserDomainWhois(params: {
+  user: User;
+  domainId: string;
+  contact: WhoisContactFields;
+  label?: string;
+  ipAddress?: string;
+}) {
+  ensureEventListenersRegistered();
+  const db = getDb();
+  const row = db
+    .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
+    .from(domains)
+    .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
+    .leftJoin(suffixes, eq(domains.suffixId, suffixes.id))
+    .where(and(eq(domains.id, params.domainId), eq(domains.userId, params.user.id)))
+    .get();
+
+  if (!row) {
+    throw new ApiError('Domain not found', 404, 'domain_not_found');
+  }
+  if (row.domain.status === 'released') {
+    throw new ApiError('Released domains cannot be updated', 409, 'domain_released');
+  }
+
+  const driver = getRegistryDriver();
+  const now = new Date();
+  let updatedContact: WhoisContact;
+
+  if (row.contact) {
+    // Follow MyBlogs object model: PATCH /api/domains/contacts/[id]
+    const res = await driver.updateContact(
+      row.contact.upstreamContactId,
+      params.contact,
+      params.label
+    );
+    db.update(whoisContacts)
+      .set({
+        label: res.contact.label,
+        firstName: res.contact.firstName,
+        lastName: res.contact.lastName,
+        email: res.contact.email,
+        country: res.contact.country,
+        province: res.contact.province,
+        city: res.contact.city,
+        address1: res.contact.address1,
+        address2: res.contact.address2,
+        phone: res.contact.phone,
+        fax: res.contact.fax,
+        verifiedAt: res.contact.verifiedAt ? new Date(res.contact.verifiedAt) : null,
+        updatedAt: now
+      })
+      .where(eq(whoisContacts.id, row.contact.id))
+      .run();
+    updatedContact = db
+      .select()
+      .from(whoisContacts)
+      .where(eq(whoisContacts.id, row.contact.id))
+      .get()!;
+  } else {
+    // Domain lacked a local contact record: create and bind via PATCH /api/domains/[id]/whois
+    updatedContact = await createLocalAndUpstreamContact({
+      userId: params.user.id,
+      contact: params.contact,
+      label: params.label
+    });
+    await driver.bindDomainContact(row.domain.upstreamDomainId, {
+      contactId: updatedContact.upstreamContactId
+    });
+    db.update(domains)
+      .set({ contactId: updatedContact.id, updatedAt: now })
+      .where(eq(domains.id, row.domain.id))
+      .run();
+  }
+
+  const refreshed = db.select().from(domains).where(eq(domains.id, row.domain.id)).get()!;
+
+  await eventBus.emit('domain.whois_updated', {
+    userId: params.user.id,
+    userEmail: params.user.email,
+    userName: params.user.name,
+    domainId: refreshed.id,
+    fqdn: refreshed.fqdn,
+    handle: updatedContact.handle,
+    contactEmail: updatedContact.email,
+    ipAddress: params.ipAddress
+  });
+
+  return serializeDomain(refreshed, updatedContact, row.suffix);
+}
+
+/**
+ * Helper used by both admin domain suspension and user-ban cascading suspension.
+ */
+export async function suspendDomainInternal(params: {
+  domain: Domain;
+  actorUserId: string;
+  reason?: string;
+  suspendedByBan?: boolean;
+  emitEmail?: boolean;
+  ipAddress?: string;
+}): Promise<void> {
+  const db = getDb();
+  const now = new Date();
+  const currentNsJson = params.domain.nameserversJson;
+
+  // Optionally push parking/hold NS to upstream PFS if configured
+  const rawSuspendedNs = getSetting('domains.suspendedNameservers');
+  const suspendedNs = rawSuspendedNs
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (suspendedNs.length >= 2) {
+    try {
+      const driver = getRegistryDriver();
+      await driver.updateNameservers(params.domain.upstreamDomainId, suspendedNs);
+    } catch (err) {
+      console.error('[domains] Failed to push suspended NS upstream:', err);
+    }
+  }
+
+  db.update(domains)
+    .set({
+      status: 'suspended',
+      suspendedNameserversJson: params.domain.suspendedNameserversJson || currentNsJson,
+      suspendReason: params.reason ?? 'Suspended by administrator',
+      suspendedByBan: Boolean(params.suspendedByBan),
+      updatedAt: now
+    })
+    .where(eq(domains.id, params.domain.id))
+    .run();
+
+  if (params.emitEmail) {
+    const owner = db.select().from(users).where(eq(users.id, params.domain.userId)).get();
+    if (owner) {
+      await eventBus.emit('domain.suspended', {
+        actorUserId: params.actorUserId,
+        userId: owner.id,
+        userEmail: owner.email,
+        userName: owner.name,
+        domainId: params.domain.id,
+        fqdn: params.domain.fqdn,
+        reason: params.reason,
+        ipAddress: params.ipAddress
+      });
+    }
+  }
+}
+
+export async function activateDomainInternal(domain: Domain): Promise<void> {
+  const db = getDb();
+  const now = new Date();
+
+  let restoreNs: string[] = [];
+  try {
+    restoreNs = JSON.parse(
+      domain.suspendedNameserversJson || domain.nameserversJson || '[]'
+    ) as string[];
+  } catch {
+    restoreNs = [];
+  }
+
+  if (restoreNs.length >= 2) {
+    try {
+      const driver = getRegistryDriver();
+      await driver.updateNameservers(domain.upstreamDomainId, restoreNs);
+    } catch (err) {
+      console.error('[domains] Failed to restore NS upstream:', err);
+    }
+  }
+
+  db.update(domains)
+    .set({
+      status: 'active',
+      nameserversJson: restoreNs.length ? JSON.stringify(restoreNs) : domain.nameserversJson,
+      suspendedNameserversJson: null,
+      suspendReason: null,
+      suspendedByBan: false,
+      updatedAt: now
+    })
+    .where(eq(domains.id, domain.id))
+    .run();
+}
+
+export function listAllDomainsForAdmin(query?: string) {
+  const db = getDb();
+  const rows = db
+    .select({
+      domain: domains,
+      user: users,
+      contact: whoisContacts,
+      suffix: suffixes
+    })
+    .from(domains)
+    .innerJoin(users, eq(domains.userId, users.id))
+    .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
+    .leftJoin(suffixes, eq(domains.suffixId, suffixes.id))
+    .orderBy(desc(domains.createdAt))
+    .all();
+
+  const q = query?.trim().toLowerCase();
+  const filtered = q
+    ? rows.filter(
+        (r) =>
+          r.domain.fqdn.toLowerCase().includes(q) ||
+          r.user.email.toLowerCase().includes(q) ||
+          r.user.name.toLowerCase().includes(q)
+      )
+    : rows;
+
+  return filtered.map((r) => ({
+    ...serializeDomain(r.domain, r.contact, r.suffix),
+    ownerEmail: r.user.email,
+    ownerName: r.user.name,
+    ownerBanned: Boolean(r.user.bannedAt)
+  }));
+}
+
+export async function adminUpdateDomain(params: {
+  actorUserId: string;
+  domainId: string;
+  status?: 'active' | 'suspended' | 'expired' | 'released';
+  suspendReason?: string;
+  nameservers?: string[];
+  ipAddress?: string;
+}) {
+  ensureEventListenersRegistered();
+  const db = getDb();
+  const domain = db.select().from(domains).where(eq(domains.id, params.domainId)).get();
+  if (!domain) {
+    throw new ApiError('Domain not found', 404, 'domain_not_found');
+  }
+
+  if (params.status === 'suspended' && domain.status !== 'suspended') {
+    await suspendDomainInternal({
+      domain,
+      actorUserId: params.actorUserId,
+      reason: params.suspendReason,
+      suspendedByBan: false,
+      emitEmail: true,
+      ipAddress: params.ipAddress
+    });
+  } else if (params.status === 'active' && domain.status === 'suspended') {
+    await activateDomainInternal(domain);
+  } else if (params.status && params.status !== domain.status) {
+    db.update(domains)
+      .set({ status: params.status, updatedAt: new Date() })
+      .where(eq(domains.id, domain.id))
+      .run();
+  }
+
+  if (params.nameservers?.length) {
+    const driver = getRegistryDriver();
+    const updated = await driver.updateNameservers(
+      domain.upstreamDomainId,
+      params.nameservers
+    );
+    db.update(domains)
+      .set({
+        nameserversJson: JSON.stringify(updated.nameservers),
+        syncStatus: updated.syncStatus,
+        updatedAt: new Date()
+      })
+      .where(eq(domains.id, domain.id))
+      .run();
+  }
+
+  const refreshed = db
+    .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
+    .from(domains)
+    .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
+    .leftJoin(suffixes, eq(domains.suffixId, suffixes.id))
+    .where(eq(domains.id, domain.id))
+    .get()!;
+
+  return serializeDomain(refreshed.domain, refreshed.contact, refreshed.suffix);
+}
