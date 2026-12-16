@@ -15,9 +15,23 @@ export interface PfsByosConfig {
   timeoutMs?: number;
 }
 
+interface ByosDomainRecord {
+  id: string;
+  fqdn: string;
+  status: 'pending_ns' | 'pending_review' | 'active' | 'rejected' | 'expired' | 'withdrawn';
+  mode: 'shared' | 'private';
+}
+
 /**
  * PFS BYOS Subregistry Driver — integrates with MyBlogs `/api/domains/*` REST API
  * using `Authorization: Bearer mbt_...`.
+ *
+ * Suffix discovery strictly returns ONLY suffixes authorized for this PFS account:
+ *  1. Active BYOS suffixes owned by the Bearer account (`GET /api/domains/byos` where `status === 'active'`)
+ *  2. Exclusively granted private suffixes (official or BYOS with `visibility === 'private'`
+ *     and `ownerUserId === viewer`, identified by diffing authenticated vs anonymous `GET /api/domains/suffixes`).
+ *
+ * Public community suffixes owned by the platform or other users are NEVER imported.
  */
 export class PfsByosDriver implements RegistryDriver {
   readonly name = 'pfs-byos';
@@ -34,20 +48,25 @@ export class PfsByosDriver implements RegistryDriver {
   private async request<T>(
     method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
     path: string,
-    body?: unknown
+    body?: unknown,
+    options?: { anonymous?: boolean }
   ): Promise<T> {
     const url = `${this.baseUrl}${path}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+      };
+      if (!options?.anonymous) {
+        headers.Authorization = `Bearer ${this.apiToken}`;
+      }
+
       const res = await fetch(url, {
         method,
-        headers: {
-          Authorization: `Bearer ${this.apiToken}`,
-          Accept: 'application/json',
-          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
-        },
+        headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
         cache: 'no-store'
@@ -92,8 +111,6 @@ export class PfsByosDriver implements RegistryDriver {
   async testConnection() {
     try {
       const suffixes = await this.listSuffixes();
-      // Also verify token is valid for authenticated endpoints via /api/domains/contacts
-      await this.request<{ contacts?: unknown[] }>('GET', '/api/domains/contacts');
       return { ok: true, suffixCount: suffixes.length, suffixes };
     } catch (err) {
       return {
@@ -105,12 +122,56 @@ export class PfsByosDriver implements RegistryDriver {
     }
   }
 
+  /**
+   * Lists ONLY authorized subregistry suffixes for the authenticated PFS account:
+   * - Active BYOS suffixes owned by this account (`GET /api/domains/byos`)
+   * - Official or BYOS suffixes exclusively granted as `private` to this account
+   *   (present in authenticated `GET /api/domains/suffixes` but absent from anonymous `GET /api/domains/suffixes`).
+   */
   async listSuffixes(): Promise<UpstreamSuffix[]> {
-    const data = await this.request<{ suffixes?: UpstreamSuffix[] }>(
-      'GET',
-      '/api/domains/suffixes'
-    );
-    return Array.isArray(data.suffixes) ? data.suffixes : [];
+    // 1. Authenticated BYOS ownership check (fails fast with 401 if token is invalid/missing domains:read)
+    const [byosRes, authedSuffixesRes, publicSuffixesRes] = await Promise.all([
+      this.request<{ domains?: ByosDomainRecord[] }>('GET', '/api/domains/byos'),
+      this.request<{ suffixes?: UpstreamSuffix[] }>('GET', '/api/domains/suffixes'),
+      this.request<{ suffixes?: UpstreamSuffix[] }>(
+        'GET',
+        '/api/domains/suffixes',
+        undefined,
+        { anonymous: true }
+      )
+    ]);
+
+    const activeByosMap = new Map<string, ByosDomainRecord>();
+    for (const item of byosRes.domains ?? []) {
+      if (item.status === 'active' && item.fqdn) {
+        activeByosMap.set(item.fqdn.trim().toLowerCase(), item);
+      }
+    }
+
+    const publicIds = new Set((publicSuffixesRes.suffixes ?? []).map((s) => s.id));
+    const authedSuffixes = authedSuffixesRes.suffixes ?? [];
+
+    const authorized: UpstreamSuffix[] = [];
+    for (const suffix of authedSuffixes) {
+      const key = suffix.suffix.trim().toLowerCase();
+      const ownedByos = activeByosMap.get(key);
+      const isPrivateGranted =
+        suffix.visibility === 'private' || !publicIds.has(suffix.id);
+
+      if (ownedByos || isPrivateGranted) {
+        authorized.push({
+          ...suffix,
+          source: ownedByos ? 'byos' : suffix.source,
+          visibility: ownedByos
+            ? ownedByos.mode
+            : isPrivateGranted
+              ? 'private'
+              : suffix.visibility
+        });
+      }
+    }
+
+    return authorized;
   }
 
   async checkAvailability(
