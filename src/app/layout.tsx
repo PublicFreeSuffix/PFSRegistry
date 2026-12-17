@@ -3,6 +3,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { fontVariables } from '@/components/themes/font.config';
 import { DEFAULT_THEME, THEMES } from '@/components/themes/theme.config';
 import ThemeProvider from '@/components/themes/theme-provider';
+import { GoogleAnalytics } from '@/components/analytics/google-analytics';
 import { cn } from '@/lib/utils';
 import { LOCALE_COOKIE_NAME, resolveLocale } from '@/core/i18n';
 import { getPublicSiteConfig } from '@/services/settings';
@@ -17,20 +18,103 @@ const META_THEME_COLORS = {
   dark: '#09090b'
 };
 
+async function resolveMetadataBase(homepageUrl?: string): Promise<URL> {
+  const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (envUrl) {
+    try {
+      return new URL(envUrl);
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    const h = await headers();
+    const host = h.get('x-forwarded-host') || h.get('host');
+    const proto = h.get('x-forwarded-proto') || (host?.startsWith('localhost') ? 'http' : 'https');
+    if (host) return new URL(`${proto}://${host}`);
+  } catch {
+    // ignore during static generation
+  }
+  if (homepageUrl?.trim()) {
+    try {
+      return new URL(homepageUrl.trim());
+    } catch {
+      // ignore
+    }
+  }
+  return new URL('http://localhost:3000');
+}
+
 export async function generateMetadata(): Promise<Metadata> {
   let brandName = 'PFS Registry';
+  let homepageUrl = '';
   try {
-    brandName = getPublicSiteConfig().brandName;
+    const site = getPublicSiteConfig();
+    brandName = site.brandName;
+    homepageUrl = site.homepageUrl;
   } catch {
     // Fallback during static analysis / early boot
   }
 
+  const metadataBase = await resolveMetadataBase(homepageUrl);
+  const titleDefault = `${brandName} — Free Domain Name For Everyone`;
+  const description = `Register your free domain name for 1–3 years on ${brandName} with instant availability check, custom nameserver (NS) delegation for Cloudflare/DNS, free renewals, and zero ads.`;
+
   return {
+    metadataBase,
+    applicationName: brandName,
     title: {
-      default: `${brandName} — Free Domain Name For Everyone`,
+      default: titleDefault,
       template: `%s | ${brandName}`
     },
-    description: 'Free domain name registration and management control panel powered by PFS BYOS.',
+    description,
+    keywords: [
+      'free domain',
+      'free domain name',
+      'free dns',
+      'custom nameservers',
+      'free subdomain',
+      'developer domain',
+      'cloudflare dns',
+      brandName
+    ],
+    authors: [{ name: brandName }],
+    creator: brandName,
+    publisher: brandName,
+    alternates: {
+      canonical: '/'
+    },
+    robots: {
+      index: true,
+      follow: true,
+      googleBot: {
+        index: true,
+        follow: true,
+        'max-image-preview': 'large',
+        'max-snippet': -1
+      }
+    },
+    openGraph: {
+      type: 'website',
+      siteName: brandName,
+      title: titleDefault,
+      description,
+      url: '/',
+      images: [
+        {
+          url: '/opengraph-image',
+          width: 1200,
+          height: 630,
+          alt: titleDefault
+        }
+      ]
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: titleDefault,
+      description,
+      images: ['/opengraph-image']
+    },
     manifest: '/manifest.webmanifest',
     appleWebApp: {
       capable: true,
@@ -57,9 +141,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const cookieStore = await cookies();
   const headerStore = await headers();
 
-  const activeThemeValue = cookieStore.get('active_theme')?.value;
-  const isValidTheme = THEMES.some((t) => t.value === activeThemeValue);
-  const themeToApply = isValidTheme ? activeThemeValue! : DEFAULT_THEME;
+  let siteTheme = DEFAULT_THEME;
+  let gaId = '';
+  try {
+    const site = getPublicSiteConfig();
+    if (THEMES.some((t) => t.value === site.uiTheme)) {
+      siteTheme = site.uiTheme;
+    }
+    gaId = site.gaId;
+  } catch {
+    // Fallback during early boot
+  }
 
   const locale = resolveLocale({
     cookieLocale: cookieStore.get(LOCALE_COOKIE_NAME)?.value,
@@ -67,13 +159,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   });
 
   return (
-    <html lang={locale} suppressHydrationWarning data-theme={themeToApply}>
+    <html lang={locale} suppressHydrationWarning data-theme={siteTheme}>
       <body
         className={cn(
           'bg-background overflow-x-hidden overscroll-none font-sans antialiased',
           fontVariables
         )}
       >
+        <GoogleAnalytics gaId={gaId} />
         <NextTopLoader color='var(--primary)' showSpinner={false} />
         <NuqsAdapter>
           <ThemeProvider
@@ -83,7 +176,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             disableTransitionOnChange
             enableColorScheme
           >
-            <Providers activeThemeValue={themeToApply} initialLocale={locale}>
+            <Providers activeThemeValue={siteTheme} initialLocale={locale}>
               <Toaster position='top-center' />
               {children}
             </Providers>

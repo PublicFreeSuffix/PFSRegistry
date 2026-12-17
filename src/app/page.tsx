@@ -4,6 +4,7 @@ import { domains } from '@/db/schema';
 import { NarrowShell } from '@/components/layout/narrow-shell';
 import { DomainSearchClient } from '@/components/home/domain-search-client';
 import { ShowcaseSections } from '@/components/home/showcase-sections';
+import { HomeFaqPreview } from '@/components/home/home-faq-preview';
 import { getPageContext } from '@/lib/page-context';
 import { listEnabledSuffixes } from '@/services/suffixes';
 
@@ -29,17 +30,38 @@ export default async function HomePage() {
     .get();
   const totalRegisteredDomains = Number(countRow?.count ?? 0);
 
+  const siteJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: site.brandName,
+    description: `${site.brandName} — Free Domain Name For Everyone. Instant free 1–3 year domain registration with custom nameserver delegation.`,
+    ...(site.homepageUrl.trim() ? { url: site.homepageUrl.trim() } : {})
+  };
+
   return (
     <NarrowShell site={site} user={user}>
+      <script
+        type='application/ld+json'
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }}
+      />
       <DomainSearchClient
         suffixes={suffixes}
         user={user}
         totalRegisteredDomains={totalRegisteredDomains}
+        inviteEnabled={site.inviteEnabled}
+        inviteRewardQuota={site.inviteRewardQuota}
       />
-      <div className='mt-6'>
+      <div className='mt-6 space-y-6'>
         <ShowcaseSections
           brandName={site.brandName}
           totalRegisteredDomains={totalRegisteredDomains}
+        />
+        <HomeFaqPreview
+          vars={{
+            brandName: site.brandName,
+            initialQuota: site.initialUserQuota,
+            inviteReward: site.inviteRewardQuota
+          }}
         />
       </div>
     </NarrowShell>

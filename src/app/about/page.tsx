@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { ne, sql } from 'drizzle-orm';
 import { getDb } from '@/db';
@@ -5,9 +6,23 @@ import { domains } from '@/db/schema';
 import { NarrowShell } from '@/components/layout/narrow-shell';
 import { AboutClient } from '@/components/info/about-client';
 import { getPageContext } from '@/lib/page-context';
+import { getPublicSiteConfig } from '@/services/settings';
 import { listEnabledSuffixes } from '@/services/suffixes';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const site = getPublicSiteConfig();
+  const title = `About ${site.brandName}`;
+  const description = `Learn about ${site.brandName}, a public-benefit free domain project offering 1–3 year registration, custom NS delegation, and free renewals with zero ads.`;
+  return {
+    title,
+    description,
+    alternates: { canonical: '/about' },
+    openGraph: { title, description, url: '/about', type: 'website' },
+    twitter: { card: 'summary_large_image', title, description }
+  };
+}
 
 export default async function AboutPage() {
   const { site, user } = await getPageContext({ allowIncompleteSetup: true });

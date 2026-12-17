@@ -1,9 +1,29 @@
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { NarrowShell } from '@/components/layout/narrow-shell';
 import { AbuseReportClient } from '@/components/info/abuse-client';
 import { getPageContext } from '@/lib/page-context';
+import { getPublicSiteConfig } from '@/services/settings';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const site = getPublicSiteConfig();
+  const title = `Report Abuse & Earn Quota Rewards`;
+  const description = `Report phishing, malware, spam, or policy abuse on ${site.brandName}. Verified community abuse reports earn bonus free domain registration quota.`;
+  return {
+    title,
+    description,
+    alternates: { canonical: '/abuse' },
+    openGraph: {
+      title: `${title} | ${site.brandName}`,
+      description,
+      url: '/abuse',
+      type: 'website'
+    },
+    twitter: { card: 'summary_large_image', title: `${title} | ${site.brandName}`, description }
+  };
+}
 
 export default async function AbuseReportPage() {
   const { site, user } = await getPageContext({ allowIncompleteSetup: true });

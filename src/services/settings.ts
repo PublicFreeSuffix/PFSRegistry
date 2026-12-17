@@ -17,6 +17,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   'brand.name': 'PFS Registry',
   'brand.copyright': '© PFS Registry. All rights reserved.',
   'brand.contactEmail': '',
+  'brand.theme': 'vercel',
+  'analytics.gaId': '',
   'pfs.apiBaseUrl': 'https://s.eus',
   'pfs.apiToken': '',
   'pfs.webhookSecret': '',
@@ -120,6 +122,8 @@ export interface PublicSiteConfig {
   brandName: string;
   copyrightName: string;
   contactEmail: string;
+  uiTheme: string;
+  gaId: string;
   initialUserQuota: number;
   inviteEnabled: boolean;
   inviteOnlyMode: boolean;
@@ -215,6 +219,8 @@ export function getPublicSiteConfig(): PublicSiteConfig {
     brandName: getSetting('brand.name') || 'PFS Registry',
     copyrightName: getSetting('brand.copyright') || '© PFS Registry',
     contactEmail,
+    uiTheme: getSetting('brand.theme') || 'vercel',
+    gaId: getSetting('analytics.gaId').trim(),
     initialUserQuota: getSettingInt('quota.initialPerUser', 2),
     inviteEnabled: getSettingBool('invite.enabled'),
     inviteOnlyMode: getSettingBool('invite.onlyMode'),
@@ -243,6 +249,8 @@ export function getAdminSettingsSnapshot() {
     brandName: getSetting('brand.name'),
     copyrightName: getSetting('brand.copyright'),
     contactEmail: getSetting('brand.contactEmail') || getPrimaryAdminEmail(),
+    uiTheme: getSetting('brand.theme') || 'vercel',
+    gaId: getSetting('analytics.gaId'),
     pfsApiBaseUrl: getSetting('pfs.apiBaseUrl'),
     pfsApiTokenMasked: maskSecret(pfsToken),
     pfsApiTokenConfigured: Boolean(pfsToken),

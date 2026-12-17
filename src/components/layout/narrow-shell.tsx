@@ -17,7 +17,8 @@ import {
   ExternalLink,
   MessageSquare,
   Send,
-  FileSearch
+  FileSearch,
+  HelpCircle
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LanguageSwitcher, useI18n } from '@/components/i18n/i18n-provider';
@@ -149,6 +150,20 @@ export function NarrowShell({
               );
             })}
 
+            {/* FAQ knowledge base */}
+            <Link
+              href='/faq'
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                pathname.startsWith('/faq')
+                  ? 'bg-secondary text-secondary-foreground'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              )}
+            >
+              <HelpCircle className='h-3.5 w-3.5' />
+              <span>FAQ</span>
+            </Link>
+
             {/* Whois external lookup -> whois9.org */}
             <a
               href='https://whois9.org'
@@ -254,6 +269,9 @@ export function NarrowShell({
           </div>
 
           <div className='flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t pt-3 text-[11px] sm:justify-start'>
+            <Link href='/faq' className='hover:text-foreground transition-colors'>
+              FAQ
+            </Link>
             <Link href='/about' className='hover:text-foreground transition-colors'>
               {isZh ? '关于我们' : 'About'}
             </Link>

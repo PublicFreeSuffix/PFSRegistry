@@ -1,9 +1,24 @@
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { NarrowShell } from '@/components/layout/narrow-shell';
 import { ContactClient } from '@/components/info/contact-client';
 import { getPageContext } from '@/lib/page-context';
+import { getPublicSiteConfig } from '@/services/settings';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const site = getPublicSiteConfig();
+  const title = `Contact ${site.brandName}`;
+  const description = `Get in touch with the ${site.brandName} team for domain support, privacy inquiries, or community collaboration.`;
+  return {
+    title,
+    description,
+    alternates: { canonical: '/contact' },
+    openGraph: { title, description, url: '/contact', type: 'website' },
+    twitter: { card: 'summary_large_image', title, description }
+  };
+}
 
 export default async function ContactPage() {
   const { site, user } = await getPageContext({ allowIncompleteSetup: true });

@@ -1,9 +1,11 @@
+import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { NarrowShell } from '@/components/layout/narrow-shell';
 import { LegalDocumentView } from '@/components/legal/legal-document-view';
 import { getPageContext } from '@/lib/page-context';
-import type { LegalDocSlug } from '@/core/legal/documents';
+import { getLegalDocument, type LegalDocSlug } from '@/core/legal/documents';
+import { getPublicSiteConfig } from '@/services/settings';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +19,33 @@ const VALID_SLUGS = new Set<string>([
   'dispute-policy',
   'disclaimer'
 ]);
+
+export async function generateMetadata({
+  params
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  if (!VALID_SLUGS.has(slug)) return {};
+  const site = getPublicSiteConfig();
+  const doc = getLegalDocument(slug as LegalDocSlug, 'en', site);
+  return {
+    title: doc.title,
+    description: doc.subtitle,
+    alternates: { canonical: `/legal/${slug}` },
+    openGraph: {
+      title: `${doc.title} | ${site.brandName}`,
+      description: doc.subtitle,
+      url: `/legal/${slug}`,
+      type: 'article'
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: `${doc.title} | ${site.brandName}`,
+      description: doc.subtitle
+    }
+  };
+}
 
 export default async function LegalPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

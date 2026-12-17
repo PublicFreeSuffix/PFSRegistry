@@ -183,6 +183,16 @@ export const adminSettingsUpdateSchema = z.object({
     .max(255)
     .refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'Valid contact email is required')
     .optional(),
+  uiTheme: z.string().trim().min(1).max(40).optional(),
+  gaId: z
+    .string()
+    .trim()
+    .max(40)
+    .refine(
+      (v) => !v || /^(G|AW|GT|UA)-[A-Z0-9-]+$/i.test(v),
+      'Valid Google Analytics ID (e.g. G-XXXXXXXXXX) is required'
+    )
+    .optional(),
   pfsApiBaseUrl: safeHttpUrlSchema.optional(),
   pfsApiToken: z.string().trim().optional(),
   pfsWebhookSecret: z.string().trim().optional(),

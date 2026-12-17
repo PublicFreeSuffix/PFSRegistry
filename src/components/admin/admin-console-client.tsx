@@ -1,7 +1,17 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Globe, Layers, Mail, Save, ShieldAlert, Users } from 'lucide-react';
+import {
+  BarChart3,
+  Check,
+  Globe,
+  Layers,
+  Mail,
+  Palette,
+  Save,
+  ShieldAlert,
+  Users
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,6 +28,8 @@ import {
   DialogTitle
 } from '@/components/ui/dialog';
 import { useI18n } from '@/components/i18n/i18n-provider';
+import { THEMES } from '@/components/themes/theme.config';
+import { useThemeConfig } from '@/components/themes/active-theme';
 import { AdminLogsTable } from './admin-logs-table';
 import { AdminUsersTable, type AdminUserRow } from './admin-users-table';
 import { AdminDomainsTable, type AdminDomainRow } from './admin-domains-table';
@@ -28,6 +40,8 @@ interface AdminSettingsData {
   brandName: string;
   copyrightName: string;
   contactEmail: string;
+  uiTheme: string;
+  gaId: string;
   pfsApiBaseUrl: string;
   pfsApiTokenMasked: string;
   pfsWebhookSecretMasked: string;
@@ -58,6 +72,7 @@ interface AdminSettingsData {
 
 export function AdminConsoleClient() {
   const { dict } = useI18n();
+  const { setActiveTheme } = useThemeConfig();
   const [tab, setTab] = useState('users');
 
   const [usersRefreshKey, setUsersRefreshKey] = useState(0);
@@ -353,6 +368,8 @@ export function AdminConsoleClient() {
           brandName: settings.brandName,
           copyrightName: settings.copyrightName,
           contactEmail: settings.contactEmail,
+          uiTheme: settings.uiTheme,
+          gaId: settings.gaId,
           pfsApiBaseUrl: settings.pfsApiBaseUrl,
           pfsApiToken: secretInputs.pfsApiToken || undefined,
           pfsWebhookSecret: secretInputs.pfsWebhookSecret || undefined,
@@ -723,6 +740,65 @@ export function AdminConsoleClient() {
                       value={settings.forumUrl}
                       onChange={(e) => setSettings({ ...settings, forumUrl: e.target.value })}
                     />
+                  </div>
+                </CardContent>
+              </Card>
+
+              {/* Site-wide UI Theme & Google Analytics */}
+              <Card>
+                <CardHeader className='pb-2'>
+                  <CardTitle className='flex items-center gap-1.5 text-sm'>
+                    <Palette className='h-4 w-4' />
+                    UI Theme &amp; Analytics
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className='space-y-4'>
+                  <div className='space-y-2'>
+                    <Label className='text-xs'>Site-Wide UI Theme Style (Live Preview)</Label>
+                    <div className='grid grid-cols-2 gap-2 sm:grid-cols-5'>
+                      {THEMES.map((t) => {
+                        const selected = (settings.uiTheme || 'vercel') === t.value;
+                        return (
+                          <button
+                            key={t.value}
+                            type='button'
+                            onClick={() => {
+                              setSettings({ ...settings, uiTheme: t.value });
+                              setActiveTheme(t.value);
+                            }}
+                            className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                              selected
+                                ? 'border-primary bg-primary/10 text-primary'
+                                : 'bg-background hover:bg-muted text-foreground'
+                            }`}
+                          >
+                            <span className='truncate'>{t.name}</span>
+                            {selected && <Check className='h-3.5 w-3.5 shrink-0' />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className='text-muted-foreground text-[11px]'>
+                      Click any theme to preview immediately, then click Save at the bottom to apply
+                      site-wide for all visitors.
+                    </p>
+                  </div>
+
+                  <div className='space-y-1 border-t pt-3'>
+                    <Label className='flex items-center gap-1.5 text-xs'>
+                      <BarChart3 className='h-3.5 w-3.5' />
+                      Google Analytics Measurement ID (GA4, optional)
+                    </Label>
+                    <Input
+                      className='max-w-sm font-mono text-xs'
+                      placeholder='G-XXXXXXXXXX'
+                      value={settings.gaId ?? ''}
+                      onChange={(e) => setSettings({ ...settings, gaId: e.target.value.trim() })}
+                    />
+                    <p className='text-muted-foreground text-[11px]'>
+                      Leave blank to disable. Google Analytics hosts (googletagmanager.com &amp;
+                      google-analytics.com) are automatically allowed by the default CSP header.
+                    </p>
                   </div>
                 </CardContent>
               </Card>

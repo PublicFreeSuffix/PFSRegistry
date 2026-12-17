@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, CheckCircle2, Globe, Search, XCircle, Sparkles } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Gift, Globe, Search, XCircle, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -43,11 +43,15 @@ interface CheckResult {
 export function DomainSearchClient({
   suffixes,
   user,
-  totalRegisteredDomains = 0
+  totalRegisteredDomains = 0,
+  inviteEnabled = false,
+  inviteRewardQuota = 1
 }: {
   suffixes: PublicSuffixItem[];
   user: ShellUser | null;
   totalRegisteredDomains?: number;
+  inviteEnabled?: boolean;
+  inviteRewardQuota?: number;
 }) {
   const { dict, fmt, locale } = useI18n();
   const isZh = locale === 'zh-CN';
@@ -127,19 +131,38 @@ export function DomainSearchClient({
 
       {/* Quota banner for signed-in users */}
       {user && (
-        <div className='bg-muted/50 flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs'>
-          <span className='text-muted-foreground font-medium'>{dict.home.quotaBanner}</span>
-          <div className='flex items-center gap-2'>
-            <Badge variant='secondary' className='font-mono'>
-              {fmt(dict.home.quotaUsedOf, {
-                used: user.usedDomains,
-                total: user.domainQuota
-              })}
-            </Badge>
-            <Link href='/domains' className='text-primary hover:underline'>
-              {dict.nav.domains}
-            </Link>
+        <div className='bg-muted/50 space-y-2 rounded-xl border px-4 py-3 text-xs'>
+          <div className='flex flex-wrap items-center justify-between gap-2'>
+            <span className='text-muted-foreground font-medium'>{dict.home.quotaBanner}</span>
+            <div className='flex items-center gap-2'>
+              <Badge variant='secondary' className='font-mono'>
+                {fmt(dict.home.quotaUsedOf, {
+                  used: user.usedDomains,
+                  total: user.domainQuota
+                })}
+              </Badge>
+              <Link href='/domains' className='text-primary font-medium hover:underline'>
+                {dict.nav.domains}
+              </Link>
+            </div>
           </div>
+          {inviteEnabled && inviteRewardQuota > 0 && (
+            <div className='text-muted-foreground flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-[11px]'>
+              <span className='inline-flex items-center gap-1.5'>
+                <Gift className='text-primary h-3.5 w-3.5 shrink-0' />
+                {isZh
+                  ? `想要更多免费域名额度？每成功邀请 1 位好友，双方各得 +${inviteRewardQuota} 个额外额度。`
+                  : `Need more free domain slots? Invite friends and both of you earn +${inviteRewardQuota} extra quota.`}
+              </span>
+              <Link
+                href='/invites'
+                className='text-primary inline-flex shrink-0 items-center gap-1 font-medium hover:underline'
+              >
+                {isZh ? '查看邀请奖励说明' : 'Invite & earn quota'}
+                <ArrowRight className='h-3 w-3' />
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
