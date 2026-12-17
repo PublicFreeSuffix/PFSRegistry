@@ -29,17 +29,17 @@ export default async function VerifyGithubPage() {
   let targetEmail: string | null = user?.email ?? null;
   if (user) {
     const db = getDb();
-    const row = db.select().from(users).where(eq(users.id, user.id)).get();
-    if (row && isUserGithubVerificationSatisfied(row)) {
+    const row = await db.select().from(users).where(eq(users.id, user.id)).get();
+    if (row && (await isUserGithubVerificationSatisfied(row))) {
       redirect('/');
     }
   } else if (pendingUserId) {
     const db = getDb();
-    const row = db.select().from(users).where(eq(users.id, pendingUserId)).get();
+    const row = await db.select().from(users).where(eq(users.id, pendingUserId)).get();
     if (!row) {
       redirect('/auth/signin');
     }
-    if (isUserGithubVerificationSatisfied(row)) {
+    if (await isUserGithubVerificationSatisfied(row)) {
       redirect('/auth/signin');
     }
     targetEmail = row.email;

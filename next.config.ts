@@ -1,5 +1,10 @@
 import os from 'node:os';
 import type { NextConfig } from 'next';
+import { initOpenNextCloudflareForDev } from '@opennextjs/cloudflare';
+
+if (process.env.NODE_ENV === 'development') {
+  initOpenNextCloudflareForDev();
+}
 
 /**
  * Dev-only: allow opening the dev server from this machine's LAN IPs (e.g. http://192.168.x.x:3000
@@ -51,10 +56,9 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  output: process.env.BUILD_STANDALONE === 'true' ? 'standalone' : undefined,
   allowedDevOrigins: resolveAllowedDevOrigins(),
-  serverExternalPackages: ['better-sqlite3', 'nodemailer'],
   images: {
+    unoptimized: true,
     remotePatterns: [
       { protocol: 'https', hostname: 'avatars.githubusercontent.com' },
       { protocol: 'https', hostname: 'lh3.googleusercontent.com' }

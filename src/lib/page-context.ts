@@ -9,7 +9,7 @@ export async function getPageContext(options?: {
   requireAuth?: boolean;
   requireAdmin?: boolean;
 }) {
-  const site = getPublicSiteConfig();
+  const site = await getPublicSiteConfig();
 
   if (!site.setupCompleted && !options?.allowIncompleteSetup) {
     redirect('/setup');
@@ -24,7 +24,7 @@ export async function getPageContext(options?: {
         avatarUrl: rawUser.avatarUrl,
         role: rawUser.role,
         domainQuota: rawUser.domainQuota,
-        usedDomains: countUserActiveDomains(rawUser.id),
+        usedDomains: await countUserActiveDomains(rawUser.id),
         inviteCode: rawUser.inviteCode
       }
     : null;

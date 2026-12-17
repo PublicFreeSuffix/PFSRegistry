@@ -29,9 +29,9 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     const admin = await requireAdmin();
     const { id } = await context.params;
     const body = updateProviderSchema.parse(await req.json());
-    const updated = updateOAuthProvider(id, body);
+    const updated = await updateOAuthProvider(id, body);
 
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: admin.id,
       action: 'admin.oauth_provider_updated',
       targetType: 'oauth_provider',
@@ -53,9 +53,9 @@ export async function DELETE(req: Request, context: { params: Promise<{ id: stri
   try {
     const admin = await requireAdmin();
     const { id } = await context.params;
-    deleteOAuthProvider(id);
+    await deleteOAuthProvider(id);
 
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: admin.id,
       action: 'admin.oauth_provider_deleted',
       targetType: 'oauth_provider',

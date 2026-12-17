@@ -27,7 +27,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   if (!VALID_SLUGS.has(slug)) return {};
-  const site = getPublicSiteConfig();
+  const site = await getPublicSiteConfig();
   const doc = getLegalDocument(slug as LegalDocSlug, 'en', site);
   return {
     title: doc.title,

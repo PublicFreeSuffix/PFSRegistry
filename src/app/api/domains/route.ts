@@ -10,11 +10,11 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   try {
     const user = await requireUser(req);
-    const items = listUserDomains(user.id);
+    const items = await listUserDomains(user.id);
     return NextResponse.json({
       domains: items,
       quota: {
-        used: countUserActiveDomains(user.id),
+        used: await countUserActiveDomains(user.id),
         total: user.domainQuota
       }
     });

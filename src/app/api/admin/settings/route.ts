@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     await requireAdmin();
-    return NextResponse.json({ settings: getAdminSettingsSnapshot() });
+    return NextResponse.json({ settings: await getAdminSettingsSnapshot() });
   } catch (err) {
     return handleApiError(err);
   }
@@ -67,9 +67,9 @@ export async function PATCH(req: Request) {
       updates['smtp.pass'] = body.smtpPass;
     }
 
-    setSettings(updates);
+    await setSettings(updates);
 
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: admin.id,
       action: 'admin.settings_updated',
       targetType: 'settings',
@@ -79,7 +79,7 @@ export async function PATCH(req: Request) {
 
     return NextResponse.json({
       ok: true,
-      settings: getAdminSettingsSnapshot()
+      settings: await getAdminSettingsSnapshot()
     });
   } catch (err) {
     return handleApiError(err);

@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
-import * as schema from '@/db/schema';
-import { resetDbForTests, runMigrations, setTestDb } from '@/db';
+import { resetDbForTests } from '@/db';
+import { setupTestD1Db } from './helpers/d1-test-db';
 import {
   assertSafeDiscoveryUrl,
   createOAuthProvider,
@@ -19,20 +17,16 @@ import { buildOAuthAuthorizeUrl, generatePkcePair } from '@/core/auth/oauth';
 
 describe('Dynamic OAuth Providers (SEUS + Custom OIDC + Logo validation)', () => {
   beforeEach(() => {
-    const sqlite = new Database(':memory:');
-    sqlite.pragma('foreign_keys = ON');
-    const db = drizzle(sqlite, { schema });
-    runMigrations(db);
-    setTestDb(sqlite, db);
+    setupTestD1Db();
   });
 
   afterEach(() => {
     resetDbForTests();
   });
 
-  it('creates SEUS OAuth provider, builds standard PKCE S256 authorize URL, and masks secret', () => {
+  it('creates SEUS OAuth provider, builds standard PKCE S256 authorize URL, and masks secret', async () => {
     const preset = OAUTH_PROVIDER_PRESETS.seus;
-    const created = createOAuthProvider({
+    const created = await createOAuthProvider({
       slug: preset.slug,
       name: preset.name,
       kind: 'seus',
@@ -51,7 +45,7 @@ describe('Dynamic OAuth Providers (SEUS + Custom OIDC + Logo validation)', () =>
     expect(created.hasClientSecret).toBe(true);
     expect(created.clientSecretMasked).not.toContain('seus_secret_xyz');
 
-    const resolved = resolveOAuthProviderBySlug('seus');
+    const resolved = await resolveOAuthProviderBySlug('seus');
     expect(resolved).not.toBeNull();
     expect(resolved?.clientSecret).toBe('seus_secret_xyz');
 
@@ -73,8 +67,8 @@ describe('Dynamic OAuth Providers (SEUS + Custom OIDC + Logo validation)', () =>
     expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256');
   });
 
-  it('supports custom OIDC providers CRUD and hides disabled providers from public list', () => {
-    const custom = createOAuthProvider({
+  it('supports custom OIDC providers CRUD and hides disabled providers from public list', async () => {
+    const custom = await createOAuthProvider({
       slug: 'authentik',
       name: 'Authentik',
       kind: 'oidc',
@@ -87,14 +81,14 @@ describe('Dynamic OAuth Providers (SEUS + Custom OIDC + Logo validation)', () =>
       enabled: true
     });
 
-    expect(listActiveOAuthProviders().some((p) => p.slug === 'authentik')).toBe(true);
+    expect((await listActiveOAuthProviders()).some((p) => p.slug === 'authentik')).toBe(true);
 
-    updateOAuthProvider(custom.id, { enabled: false });
-    expect(listActiveOAuthProviders().some((p) => p.slug === 'authentik')).toBe(false);
-    expect(resolveOAuthProviderBySlug('authentik')).toBeNull();
+    await updateOAuthProvider(custom.id, { enabled: false });
+    expect((await listActiveOAuthProviders()).some((p) => p.slug === 'authentik')).toBe(false);
+    expect(await resolveOAuthProviderBySlug('authentik')).toBeNull();
 
-    deleteOAuthProvider(custom.id);
-    expect(listOAuthProvidersForAdmin()).toHaveLength(0);
+    await deleteOAuthProvider(custom.id);
+    expect(await listOAuthProvidersForAdmin()).toHaveLength(0);
   });
 
   it('validates uploaded logo data URLs and blocks unsafe SVG scripts', () => {

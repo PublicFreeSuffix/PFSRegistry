@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
 import { getDb } from '@/db';
 import { emailLogs } from '@/db/schema';
-import { SmtpMailDriver } from './smtp';
+import { HttpMailDriver } from './http';
 import type { MailDriver, MailMessage, MailSendResult } from './types';
 
 export * from './types';
 export * from './templates';
+export { sendViaHttpMail } from './http';
 
 const globalForMail = globalThis as unknown as {
   __pfsTestMailDriver?: MailDriver | null;
@@ -19,7 +20,7 @@ export function getMailDriver(): MailDriver {
   if (globalForMail.__pfsTestMailDriver) {
     return globalForMail.__pfsTestMailDriver;
   }
-  return new SmtpMailDriver();
+  return new HttpMailDriver();
 }
 
 export async function sendMail(message: MailMessage): Promise<MailSendResult> {
@@ -28,7 +29,8 @@ export async function sendMail(message: MailMessage): Promise<MailSendResult> {
 
   try {
     const db = getDb();
-    db.insert(emailLogs)
+    await db
+      .insert(emailLogs)
       .values({
         id: crypto.randomUUID(),
         recipient: message.to,

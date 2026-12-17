@@ -31,7 +31,7 @@ export interface WebhookProcessResult {
  */
 export async function syncSingleDomainFromUpstream(domainId: string) {
   const db = getDb();
-  const row = db
+  const row = await db
     .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
     .from(domains)
     .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
@@ -43,7 +43,7 @@ export async function syncSingleDomainFromUpstream(domainId: string) {
     throw new ApiError('Domain not found', 404, 'domain_not_found');
   }
 
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   const upstream = await driver.getDomain(row.domain.upstreamDomainId);
   const now = new Date();
 
@@ -55,7 +55,8 @@ export async function syncSingleDomainFromUpstream(domainId: string) {
     row.domain.nameserversJson !== nextNameserversJson ||
     row.domain.syncStatus !== upstream.syncStatus;
 
-  db.update(domains)
+  await db
+    .update(domains)
     .set({
       status: upstream.status,
       expiresAt: nextExpiresAt,
@@ -68,7 +69,8 @@ export async function syncSingleDomainFromUpstream(domainId: string) {
     .run();
 
   if (row.contact && upstream.whois) {
-    db.update(whoisContacts)
+    await db
+      .update(whoisContacts)
       .set({
         firstName: upstream.whois.firstName,
         lastName: upstream.whois.lastName,
@@ -87,13 +89,13 @@ export async function syncSingleDomainFromUpstream(domainId: string) {
       .run();
   }
 
-  const refreshed = db
+  const refreshed = (await db
     .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
     .from(domains)
     .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
     .leftJoin(suffixes, eq(domains.suffixId, suffixes.id))
     .where(eq(domains.id, row.domain.id))
-    .get()!;
+    .get())!;
 
   return {
     changed,
@@ -110,7 +112,7 @@ export async function reconcileAllDomainsFromUpstream(): Promise<{
   failed: number;
 }> {
   const db = getDb();
-  const activeRows = db
+  const activeRows = await db
     .select({ id: domains.id })
     .from(domains)
     .where(ne(domains.status, 'released'))
@@ -142,7 +144,7 @@ export async function processPfsWebhookEvent(
   const now = new Date();
 
   // 1. Idempotency check by deliveryId
-  const existingDelivery = db
+  const existingDelivery = await db
     .select({ id: webhookDeliveries.id })
     .from(webhookDeliveries)
     .where(eq(webhookDeliveries.deliveryId, envelope.deliveryId))
@@ -152,12 +154,13 @@ export async function processPfsWebhookEvent(
     return { status: 'duplicate' };
   }
 
-  const recordDelivery = (
+  const recordDelivery = async (
     status: 'processed' | 'ignored' | 'failed',
     summary?: string,
     error?: string
   ) => {
-    db.insert(webhookDeliveries)
+    await db
+      .insert(webhookDeliveries)
       .values({
         id: crypto.randomUUID(),
         deliveryId: envelope.deliveryId,
@@ -178,86 +181,89 @@ export async function processPfsWebhookEvent(
   try {
     // Ping / health test delivery from MyBlogs POST /api/me/webhooks/[id]/test
     if (envelope.event === 'ping') {
-      recordDelivery('processed', 'Webhook ping verified');
+      await recordDelivery('processed', 'Webhook ping verified');
       return { status: 'processed', summary: 'Webhook ping verified' };
     }
 
     // Contact-level events
     if (envelope.event === 'domain:contactVerified' && upstreamContactId) {
-      const contact = db
+      const contact = await db
         .select()
         .from(whoisContacts)
         .where(eq(whoisContacts.upstreamContactId, upstreamContactId))
         .get();
       if (!contact) {
-        recordDelivery('ignored', `Unknown upstream contact ${upstreamContactId}`);
+        await recordDelivery('ignored', `Unknown upstream contact ${upstreamContactId}`);
         return { status: 'ignored' };
       }
-      db.update(whoisContacts)
+      await db
+        .update(whoisContacts)
         .set({ verifiedAt: now, updatedAt: now })
         .where(eq(whoisContacts.id, contact.id))
         .run();
-      recordDelivery('processed', `Verified contact ${contact.handle}`);
+      await recordDelivery('processed', `Verified contact ${contact.handle}`);
       return { status: 'processed', summary: `Verified ${contact.handle}` };
     }
 
     if (envelope.event === 'domain:contactUpdated' && upstreamContactId) {
-      const contact = db
+      const contact = await db
         .select()
         .from(whoisContacts)
         .where(eq(whoisContacts.upstreamContactId, upstreamContactId))
         .get();
       if (!contact) {
-        recordDelivery('ignored', `Unknown upstream contact ${upstreamContactId}`);
+        await recordDelivery('ignored', `Unknown upstream contact ${upstreamContactId}`);
         return { status: 'ignored' };
       }
       if (data.emailChanged === true) {
-        db.update(whoisContacts)
+        await db
+          .update(whoisContacts)
           .set({ verifiedAt: null, updatedAt: now })
           .where(eq(whoisContacts.id, contact.id))
           .run();
       }
-      recordDelivery('processed', `Updated contact ${contact.handle}`);
+      await recordDelivery('processed', `Updated contact ${contact.handle}`);
       return { status: 'processed', summary: `Updated ${contact.handle}` };
     }
 
     if (envelope.event === 'domain:contactDeleted' && upstreamContactId) {
-      const contact = db
+      const contact = await db
         .select()
         .from(whoisContacts)
         .where(eq(whoisContacts.upstreamContactId, upstreamContactId))
         .get();
       if (!contact) {
-        recordDelivery('ignored', `Unknown upstream contact ${upstreamContactId}`);
+        await recordDelivery('ignored', `Unknown upstream contact ${upstreamContactId}`);
         return { status: 'ignored' };
       }
-      recordDelivery('processed', `Upstream contact ${contact.handle} deleted`);
+      await recordDelivery('processed', `Upstream contact ${contact.handle} deleted`);
       return { status: 'processed', summary: `Upstream deleted ${contact.handle}` };
     }
 
     // Domain-level events
     if (!upstreamDomainId) {
-      recordDelivery('ignored', `Event ${envelope.event} has no domainId`);
+      await recordDelivery('ignored', `Event ${envelope.event} has no domainId`);
       return { status: 'ignored' };
     }
 
-    const domainRow = db
+    const domainRow = await db
       .select()
       .from(domains)
       .where(eq(domains.upstreamDomainId, upstreamDomainId))
       .get();
 
     if (!domainRow) {
-      recordDelivery('ignored', `Domain ${upstreamDomainId} not tracked locally`);
+      await recordDelivery('ignored', `Domain ${upstreamDomainId} not tracked locally`);
       return { status: 'ignored' };
     }
 
-    const owner = db.select().from(users).where(eq(users.id, domainRow.userId)).get();
+    const owner = await db.select().from(users).where(eq(users.id, domainRow.userId)).get();
 
     switch (envelope.event) {
       case 'domain:suspended': {
         const wasSuspended = domainRow.status === 'suspended';
-        db.update(domains)
+        await db
+          .update(domains)
           .set({
             status: 'suspended',
             suspendReason: domainRow.suspendReason || 'Suspended by upstream registry / policy',
@@ -266,20 +272,21 @@ export async function processPfsWebhookEvent(
           .where(eq(domains.id, domainRow.id))
           .run();
         if (!wasSuspended && owner) {
-          const tpl = buildDomainSuspendedEmail({
+          const tpl = await buildDomainSuspendedEmail({
             name: owner.name,
             fqdn: domainRow.fqdnUnicode,
             reason: 'Suspended by upstream registry / abuse policy'
           });
           await sendMail({ to: owner.email, template: 'domain_suspended_webhook', ...tpl });
         }
-        recordDelivery('processed', `Suspended ${domainRow.fqdn}`);
+        await recordDelivery('processed', `Suspended ${domainRow.fqdn}`);
         return { status: 'processed', summary: `Suspended ${domainRow.fqdn}` };
       }
 
       case 'domain:activated': {
         const wasActive = domainRow.status === 'active';
-        db.update(domains)
+        await db
+          .update(domains)
           .set({
             status: 'active',
             suspendReason: null,
@@ -289,13 +296,13 @@ export async function processPfsWebhookEvent(
           .where(eq(domains.id, domainRow.id))
           .run();
         if (!wasActive && owner) {
-          const tpl = buildDomainActivatedEmail({
+          const tpl = await buildDomainActivatedEmail({
             name: owner.name,
             fqdn: domainRow.fqdnUnicode
           });
           await sendMail({ to: owner.email, template: 'domain_activated_webhook', ...tpl });
         }
-        recordDelivery('processed', `Activated ${domainRow.fqdn}`);
+        await recordDelivery('processed', `Activated ${domainRow.fqdn}`);
         return { status: 'processed', summary: `Activated ${domainRow.fqdn}` };
       }
 
@@ -303,49 +310,52 @@ export async function processPfsWebhookEvent(
         const wasExpired = domainRow.status === 'expired';
         const nextExp =
           typeof data.expiresAt === 'string' ? new Date(data.expiresAt) : domainRow.expiresAt;
-        db.update(domains)
+        await db
+          .update(domains)
           .set({ status: 'expired', expiresAt: nextExp, updatedAt: now })
           .where(eq(domains.id, domainRow.id))
           .run();
         if (!wasExpired && owner) {
-          const tpl = buildDomainExpiredEmail({
+          const tpl = await buildDomainExpiredEmail({
             name: owner.name,
             fqdn: domainRow.fqdnUnicode,
             expiresAt: nextExp.toISOString()
           });
           await sendMail({ to: owner.email, template: 'domain_expired_webhook', ...tpl });
         }
-        recordDelivery('processed', `Expired ${domainRow.fqdn}`);
+        await recordDelivery('processed', `Expired ${domainRow.fqdn}`);
         return { status: 'processed', summary: `Expired ${domainRow.fqdn}` };
       }
 
       case 'domain:released':
       case 'domain:deleted': {
         const wasReleased = domainRow.status === 'released';
-        db.update(domains)
+        await db
+          .update(domains)
           .set({ status: 'released', updatedAt: now })
           .where(eq(domains.id, domainRow.id))
           .run();
         if (!wasReleased && owner) {
-          const tpl = buildDomainReleasedEmail({
+          const tpl = await buildDomainReleasedEmail({
             name: owner.name,
             fqdn: domainRow.fqdnUnicode
           });
           await sendMail({ to: owner.email, template: 'domain_released_webhook', ...tpl });
         }
-        recordDelivery('processed', `Released ${domainRow.fqdn}`);
+        await recordDelivery('processed', `Released ${domainRow.fqdn}`);
         return { status: 'processed', summary: `Released ${domainRow.fqdn}` };
       }
 
       case 'domain:nsChanged': {
         if (Array.isArray(data.nameservers) && data.nameservers.length > 0) {
           const nsList = data.nameservers.filter((v): v is string => typeof v === 'string');
-          db.update(domains)
+          await db
+            .update(domains)
             .set({ nameserversJson: JSON.stringify(nsList), syncStatus: 'synced', updatedAt: now })
             .where(eq(domains.id, domainRow.id))
             .run();
         }
-        recordDelivery('processed', `Updated NS for ${domainRow.fqdn}`);
+        await recordDelivery('processed', `Updated NS for ${domainRow.fqdn}`);
         return { status: 'processed', summary: `Updated NS for ${domainRow.fqdn}` };
       }
 
@@ -353,17 +363,17 @@ export async function processPfsWebhookEvent(
       case 'domain:transferred':
       case 'domain:contactChanged': {
         await syncSingleDomainFromUpstream(domainRow.id).catch(() => {});
-        recordDelivery('processed', `Synced ${domainRow.fqdn} on ${envelope.event}`);
+        await recordDelivery('processed', `Synced ${domainRow.fqdn} on ${envelope.event}`);
         return { status: 'processed', summary: `Synced ${domainRow.fqdn}` };
       }
 
       default:
-        recordDelivery('ignored', `Unhandled event ${envelope.event}`);
+        await recordDelivery('ignored', `Unhandled event ${envelope.event}`);
         return { status: 'ignored' };
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Webhook processing failed';
-    recordDelivery('failed', undefined, msg);
+    await recordDelivery('failed', undefined, msg);
     throw err;
   }
 }
@@ -378,7 +388,7 @@ export async function sendExpiryReminders(now = new Date()): Promise<{
   sent: number;
 }> {
   const db = getDb();
-  const activeDomains = db
+  const activeDomains = await db
     .select({ domain: domains, owner: users })
     .from(domains)
     .innerJoin(users, eq(domains.userId, users.id))
@@ -401,7 +411,7 @@ export async function sendExpiryReminders(now = new Date()): Promise<{
     const expiryDateTag = domain.expiresAt.toISOString().slice(0, 10);
     const templateKey = `domain_expiring_${tightest}d:${domain.id}:${expiryDateTag}`;
 
-    const alreadySent = db
+    const alreadySent = await db
       .select({ id: emailLogs.id })
       .from(emailLogs)
       .where(and(eq(emailLogs.template, templateKey), eq(emailLogs.status, 'sent')))
@@ -409,7 +419,7 @@ export async function sendExpiryReminders(now = new Date()): Promise<{
 
     if (alreadySent) continue;
 
-    const tpl = buildDomainExpiringReminderEmail({
+    const tpl = await buildDomainExpiringReminderEmail({
       name: owner.name,
       fqdn: domain.fqdnUnicode,
       daysRemaining: daysLeft,

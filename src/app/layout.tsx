@@ -48,7 +48,7 @@ export async function generateMetadata(): Promise<Metadata> {
   let brandName = 'PFS Registry';
   let homepageUrl = '';
   try {
-    const site = getPublicSiteConfig();
+    const site = await getPublicSiteConfig();
     brandName = site.brandName;
     homepageUrl = site.homepageUrl;
   } catch {
@@ -143,7 +143,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   let siteTheme = DEFAULT_THEME;
   let gaId = '';
   try {
-    const site = getPublicSiteConfig();
+    const site = await getPublicSiteConfig();
     if (THEMES.some((t) => t.value === site.uiTheme)) {
       siteTheme = site.uiTheme;
     }

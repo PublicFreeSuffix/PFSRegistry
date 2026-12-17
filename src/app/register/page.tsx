@@ -22,8 +22,8 @@ export default async function RegisterPage({
 }) {
   const { site, user } = await getPageContext({ requireAuth: true });
   const db = getDb();
-  const fullUser = db.select().from(users).where(eq(users.id, user!.id)).get();
-  if (fullUser && !isUserGithubVerificationSatisfied(fullUser)) {
+  const fullUser = await db.select().from(users).where(eq(users.id, user!.id)).get();
+  if (fullUser && !(await isUserGithubVerificationSatisfied(fullUser))) {
     redirect('/auth/verify-github');
   }
   const params = await searchParams;
@@ -34,12 +34,12 @@ export default async function RegisterPage({
     redirect('/');
   }
 
-  const suffix = db.select().from(suffixes).where(eq(suffixes.id, suffixId)).get();
+  const suffix = await db.select().from(suffixes).where(eq(suffixes.id, suffixId)).get();
   if (!suffix || !suffix.enabled) {
     redirect('/');
   }
 
-  const contacts = listUserContacts(user!.id).map((c) => ({
+  const contacts = (await listUserContacts(user!.id)).map((c) => ({
     id: c.id,
     handle: c.handle,
     label: c.label,

@@ -1,8 +1,6 @@
 import crypto from 'node:crypto';
-import dns from 'node:dns/promises';
-import net from 'node:net';
 import { asc, eq } from 'drizzle-orm';
-import { getDb } from '@/db';
+import { getDb, getRuntimeEnv } from '@/db';
 import { oauthProviders } from '@/db/schema';
 import { decryptSecret, encryptSecret, maskSecret } from '@/core/crypto/secrets';
 import { getSetting } from '@/services/settings';
@@ -156,14 +154,33 @@ export interface OidcDiscoveryResult {
   usePkce: boolean;
 }
 
+const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+function isValidIPv4(ip: string): boolean {
+  const m = IPV4_RE.exec(ip);
+  if (!m) return false;
+  return m.slice(1).every((oct) => {
+    const n = Number(oct);
+    return n >= 0 && n <= 255;
+  });
+}
+
+function isValidIPv6(ip: string): boolean {
+  return ip.includes(':') && /^[0-9a-f:.]+$/i.test(ip);
+}
+
+/**
+ * Pure-JS IPv4 / IPv6 private & reserved range check (Cloudflare Workers compatible).
+ */
 export function isPrivateOrReservedIp(rawIp: string): boolean {
   const ip = rawIp
     .trim()
     .toLowerCase()
+    .replace(/^\[|\]$/g, '')
     .replace(/^::ffff:/, '');
-  if (net.isIPv4(ip)) {
-    const parts = ip.split('.').map(Number);
-    const [a, b] = parts;
+
+  if (isValidIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
     if (a === 0 || a === 10 || a === 127) return true;
     if (a === 169 && b === 254) return true; // link-local / cloud metadata
     if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
@@ -172,7 +189,7 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     if (a >= 224) return true; // multicast / reserved
     return false;
   }
-  if (net.isIPv6(ip)) {
+  if (isValidIPv6(ip)) {
     if (ip === '::' || ip === '::1') return true;
     if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // ULA
     if (
@@ -189,6 +206,28 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
   return true;
 }
 
+async function resolveHostViaDoh(hostname: string): Promise<string[]> {
+  const ips: string[] = [];
+  for (const type of ['A', 'AAAA'] as const) {
+    try {
+      const res = await fetch(
+        `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=${type}`,
+        { headers: { Accept: 'application/dns-json' } }
+      );
+      if (!res.ok) continue;
+      const data = (await res.json()) as { Answer?: Array<{ type: number; data: string }> };
+      for (const ans of data.Answer ?? []) {
+        if ((ans.type === 1 || ans.type === 28) && ans.data) {
+          ips.push(ans.data);
+        }
+      }
+    } catch {
+      // ignore individual RR lookup error
+    }
+  }
+  return ips;
+}
+
 export async function assertSafeDiscoveryUrl(inputUrl: string): Promise<URL> {
   let parsed: URL;
   try {
@@ -202,7 +241,7 @@ export async function assertSafeDiscoveryUrl(inputUrl: string): Promise<URL> {
   if (parsed.username || parsed.password) {
     throw new Error('Provider URL must not contain embedded credentials.');
   }
-  const host = parsed.hostname.toLowerCase();
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (
     host === 'localhost' ||
     host.endsWith('.local') ||
@@ -211,18 +250,18 @@ export async function assertSafeDiscoveryUrl(inputUrl: string): Promise<URL> {
   ) {
     throw new Error('Provider URL host is not allowed.');
   }
-  if (net.isIP(host)) {
+  if (isValidIPv4(host) || isValidIPv6(host)) {
     if (isPrivateOrReservedIp(host)) {
       throw new Error('Provider URL must not point to a private or reserved IP address.');
     }
     return parsed;
   }
-  const addresses = await dns.lookup(host, { all: true }).catch(() => []);
+  const addresses = await resolveHostViaDoh(host);
   if (addresses.length === 0) {
     throw new Error(`Could not resolve Provider host "${host}".`);
   }
   for (const addr of addresses) {
-    if (isPrivateOrReservedIp(addr.address)) {
+    if (isPrivateOrReservedIp(addr)) {
       throw new Error('Provider URL resolves to a private or reserved IP address.');
     }
   }
@@ -301,11 +340,16 @@ function safeDecryptSecret(raw: string): string {
   }
 }
 
-function getLegacyBuiltInProvider(slug: 'github' | 'google'): ResolvedOAuthProvider | null {
+async function getLegacyBuiltInProvider(
+  slug: 'github' | 'google'
+): Promise<ResolvedOAuthProvider | null> {
   if (slug === 'github') {
-    const clientId = getSetting('oauth.github.clientId') || process.env.GITHUB_CLIENT_ID || '';
+    const clientId =
+      (await getSetting('oauth.github.clientId')) || getRuntimeEnv('GITHUB_CLIENT_ID') || '';
     const clientSecret =
-      getSetting('oauth.github.clientSecret') || process.env.GITHUB_CLIENT_SECRET || '';
+      (await getSetting('oauth.github.clientSecret')) ||
+      getRuntimeEnv('GITHUB_CLIENT_SECRET') ||
+      '';
     if (!clientId || !clientSecret) return null;
     const preset = OAUTH_PROVIDER_PRESETS.github;
     return {
@@ -325,9 +369,10 @@ function getLegacyBuiltInProvider(slug: 'github' | 'google'): ResolvedOAuthProvi
       enabled: true
     };
   }
-  const clientId = getSetting('oauth.google.clientId') || process.env.GOOGLE_CLIENT_ID || '';
+  const clientId =
+    (await getSetting('oauth.google.clientId')) || getRuntimeEnv('GOOGLE_CLIENT_ID') || '';
   const clientSecret =
-    getSetting('oauth.google.clientSecret') || process.env.GOOGLE_CLIENT_SECRET || '';
+    (await getSetting('oauth.google.clientSecret')) || getRuntimeEnv('GOOGLE_CLIENT_SECRET') || '';
   if (!clientId || !clientSecret) return null;
   const preset = OAUTH_PROVIDER_PRESETS.google;
   return {
@@ -348,17 +393,13 @@ function getLegacyBuiltInProvider(slug: 'github' | 'google'): ResolvedOAuthProvi
   };
 }
 
-/**
- * Returns all enabled, configured OAuth providers for the public Sign-In UI.
- * Seamlessly includes legacy GitHub/Google settings if not yet overridden in `oauth_providers`.
- */
-export function listActiveOAuthProviders(): PublicOAuthProviderItem[] {
+export async function listActiveOAuthProviders(): Promise<PublicOAuthProviderItem[]> {
   const result: PublicOAuthProviderItem[] = [];
   const seenSlugs = new Set<string>();
 
   try {
     const db = getDb();
-    const rows = db
+    const rows = await db
       .select()
       .from(oauthProviders)
       .orderBy(asc(oauthProviders.sortOrder), asc(oauthProviders.createdAt))
@@ -380,7 +421,7 @@ export function listActiveOAuthProviders(): PublicOAuthProviderItem[] {
 
   for (const legacySlug of ['github', 'google'] as const) {
     if (seenSlugs.has(legacySlug)) continue;
-    const legacy = getLegacyBuiltInProvider(legacySlug);
+    const legacy = await getLegacyBuiltInProvider(legacySlug);
     if (legacy) {
       result.push({
         slug: legacy.slug,
@@ -394,16 +435,15 @@ export function listActiveOAuthProviders(): PublicOAuthProviderItem[] {
   return result;
 }
 
-/**
- * Resolves a single enabled OAuth provider by slug (with decrypted secret) for OAuth start/callback.
- */
-export function resolveOAuthProviderBySlug(rawSlug: string): ResolvedOAuthProvider | null {
+export async function resolveOAuthProviderBySlug(
+  rawSlug: string
+): Promise<ResolvedOAuthProvider | null> {
   const slug = normalizeProviderSlug(rawSlug);
   if (!slug) return null;
 
   try {
     const db = getDb();
-    const row = db.select().from(oauthProviders).where(eq(oauthProviders.slug, slug)).get();
+    const row = await db.select().from(oauthProviders).where(eq(oauthProviders.slug, slug)).get();
     if (row) {
       if (!row.enabled || !row.clientId.trim()) return null;
       return {
@@ -433,9 +473,9 @@ export function resolveOAuthProviderBySlug(rawSlug: string): ResolvedOAuthProvid
   return null;
 }
 
-export function listOAuthProvidersForAdmin(): AdminOAuthProviderView[] {
+export async function listOAuthProvidersForAdmin(): Promise<AdminOAuthProviderView[]> {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .select()
     .from(oauthProviders)
     .orderBy(asc(oauthProviders.sortOrder), asc(oauthProviders.createdAt))
@@ -483,13 +523,19 @@ export interface UpsertOAuthProviderInput {
   sortOrder?: number;
 }
 
-export function createOAuthProvider(input: UpsertOAuthProviderInput): AdminOAuthProviderView {
+export async function createOAuthProvider(
+  input: UpsertOAuthProviderInput
+): Promise<AdminOAuthProviderView> {
   const db = getDb();
   const slug = normalizeProviderSlug(input.slug || input.name);
   if (!slug) {
     throw new Error('Provider slug must contain lowercase letters, numbers, or hyphens.');
   }
-  const existing = db.select().from(oauthProviders).where(eq(oauthProviders.slug, slug)).get();
+  const existing = await db
+    .select()
+    .from(oauthProviders)
+    .where(eq(oauthProviders.slug, slug))
+    .get();
   if (existing) {
     throw new Error(`An OAuth provider with slug "${slug}" already exists.`);
   }
@@ -501,7 +547,8 @@ export function createOAuthProvider(input: UpsertOAuthProviderInput): AdminOAuth
     ? encryptSecret(input.clientSecret.trim())
     : '';
 
-  db.insert(oauthProviders)
+  await db
+    .insert(oauthProviders)
     .values({
       id,
       slug,
@@ -523,15 +570,16 @@ export function createOAuthProvider(input: UpsertOAuthProviderInput): AdminOAuth
     })
     .run();
 
-  return listOAuthProvidersForAdmin().find((p) => p.id === id)!;
+  const all = await listOAuthProvidersForAdmin();
+  return all.find((p) => p.id === id)!;
 }
 
-export function updateOAuthProvider(
+export async function updateOAuthProvider(
   id: string,
   patch: Partial<UpsertOAuthProviderInput>
-): AdminOAuthProviderView {
+): Promise<AdminOAuthProviderView> {
   const db = getDb();
-  const existing = db.select().from(oauthProviders).where(eq(oauthProviders.id, id)).get();
+  const existing = await db.select().from(oauthProviders).where(eq(oauthProviders.id, id)).get();
   if (!existing) {
     throw new Error('OAuth provider not found.');
   }
@@ -541,7 +589,7 @@ export function updateOAuthProvider(
     throw new Error('Provider slug is invalid.');
   }
   if (nextSlug !== existing.slug) {
-    const conflict = db
+    const conflict = await db
       .select()
       .from(oauthProviders)
       .where(eq(oauthProviders.slug, nextSlug))
@@ -578,16 +626,17 @@ export function updateOAuthProvider(
   if (patch.enabled !== undefined) updateValues.enabled = patch.enabled;
   if (patch.sortOrder !== undefined) updateValues.sortOrder = patch.sortOrder;
 
-  db.update(oauthProviders).set(updateValues).where(eq(oauthProviders.id, id)).run();
+  await db.update(oauthProviders).set(updateValues).where(eq(oauthProviders.id, id)).run();
 
-  return listOAuthProvidersForAdmin().find((p) => p.id === id)!;
+  const all = await listOAuthProvidersForAdmin();
+  return all.find((p) => p.id === id)!;
 }
 
-export function deleteOAuthProvider(id: string): void {
+export async function deleteOAuthProvider(id: string): Promise<void> {
   const db = getDb();
-  const existing = db.select().from(oauthProviders).where(eq(oauthProviders.id, id)).get();
+  const existing = await db.select().from(oauthProviders).where(eq(oauthProviders.id, id)).get();
   if (!existing) {
     throw new Error('OAuth provider not found.');
   }
-  db.delete(oauthProviders).where(eq(oauthProviders.id, id)).run();
+  await db.delete(oauthProviders).where(eq(oauthProviders.id, id)).run();
 }

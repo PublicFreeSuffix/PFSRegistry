@@ -22,9 +22,9 @@ import {
 } from '@/core/validation/domain';
 import { getSetting } from './settings';
 
-export function countUserActiveDomains(userId: string): number {
+export async function countUserActiveDomains(userId: string): Promise<number> {
   const db = getDb();
-  const row = db
+  const row = await db
     .select({ count: sql<number>`count(*)` })
     .from(domains)
     .where(and(eq(domains.userId, userId), ne(domains.status, 'released')))
@@ -32,9 +32,9 @@ export function countUserActiveDomains(userId: string): number {
   return Number(row?.count ?? 0);
 }
 
-export function countUserDomainsInSuffix(userId: string, suffixId: string): number {
+export async function countUserDomainsInSuffix(userId: string, suffixId: string): Promise<number> {
   const db = getDb();
-  const row = db
+  const row = await db
     .select({ count: sql<number>`count(*)` })
     .from(domains)
     .where(
@@ -106,7 +106,7 @@ export async function checkDomainAvailability(
   _viewer?: { id: string; role: string } | null
 ) {
   const db = getDb();
-  const suffixRow = db.select().from(suffixes).where(eq(suffixes.id, suffixId)).get();
+  const suffixRow = await db.select().from(suffixes).where(eq(suffixes.id, suffixId)).get();
   if (!suffixRow || !suffixRow.enabled) {
     throw new ApiError(
       'Selected suffix is not available for registration',
@@ -125,7 +125,7 @@ export async function checkDomainAvailability(
   }
 
   const fqdn = `${label}.${suffixRow.suffix}`;
-  const localTaken = db
+  const localTaken = await db
     .select({ id: domains.id })
     .from(domains)
     .where(and(eq(domains.fqdn, fqdn), ne(domains.status, 'released')))
@@ -148,7 +148,7 @@ export async function checkDomainAvailability(
     };
   }
 
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   const result = await driver.checkAvailability(suffixRow.upstreamSuffixId, label);
 
   return {
@@ -167,9 +167,9 @@ export async function checkDomainAvailability(
   };
 }
 
-export function listUserContacts(userId: string): WhoisContact[] {
+export async function listUserContacts(userId: string): Promise<WhoisContact[]> {
   const db = getDb();
-  return db
+  return await db
     .select()
     .from(whoisContacts)
     .where(eq(whoisContacts.userId, userId))
@@ -182,13 +182,14 @@ export async function createLocalAndUpstreamContact(params: {
   contact: WhoisContactFields;
   label?: string;
 }): Promise<WhoisContact> {
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   const upstream = await driver.createContact(params.contact, params.label);
   const db = getDb();
   const now = new Date();
   const id = crypto.randomUUID();
 
-  db.insert(whoisContacts)
+  await db
+    .insert(whoisContacts)
     .values({
       id,
       userId: params.userId,
@@ -211,7 +212,7 @@ export async function createLocalAndUpstreamContact(params: {
     })
     .run();
 
-  return db.select().from(whoisContacts).where(eq(whoisContacts.id, id)).get()!;
+  return (await db.select().from(whoisContacts).where(eq(whoisContacts.id, id)).get())!;
 }
 
 export async function registerUserDomain(params: {
@@ -224,7 +225,7 @@ export async function registerUserDomain(params: {
   ipAddress?: string;
 }) {
   ensureEventListenersRegistered();
-  if (!isUserGithubVerificationSatisfied(params.user)) {
+  if (!(await isUserGithubVerificationSatisfied(params.user))) {
     throw new ApiError(
       'GitHub developer account verification is required before registering domains',
       403,
@@ -233,7 +234,7 @@ export async function registerUserDomain(params: {
   }
   const db = getDb();
 
-  const suffixRow = db.select().from(suffixes).where(eq(suffixes.id, params.suffixId)).get();
+  const suffixRow = await db.select().from(suffixes).where(eq(suffixes.id, params.suffixId)).get();
   if (!suffixRow || !suffixRow.enabled) {
     throw new ApiError('This suffix is not accepting registrations', 403, 'suffix_disabled');
   }
@@ -248,7 +249,7 @@ export async function registerUserDomain(params: {
   }
 
   // Enforce global user domain quota
-  const currentTotal = countUserActiveDomains(params.user.id);
+  const currentTotal = await countUserActiveDomains(params.user.id);
   if (currentTotal >= params.user.domainQuota) {
     throw new ApiError(
       `Domain quota exceeded (${currentTotal}/${params.user.domainQuota})`,
@@ -263,7 +264,7 @@ export async function registerUserDomain(params: {
     suffixRow.maxPerUser !== undefined &&
     params.user.role !== 'admin'
   ) {
-    const suffixUsed = countUserDomainsInSuffix(params.user.id, suffixRow.id);
+    const suffixUsed = await countUserDomainsInSuffix(params.user.id, suffixRow.id);
     if (suffixUsed >= suffixRow.maxPerUser) {
       throw new ApiError(
         `Per-suffix limit reached for .${suffixRow.suffix} (${suffixUsed}/${suffixRow.maxPerUser})`,
@@ -282,7 +283,7 @@ export async function registerUserDomain(params: {
   let contactRow: WhoisContact;
   let newlyCreatedContact: WhoisContact | null = null;
   if ('contactId' in params.whois && params.whois.contactId) {
-    const existing = db
+    const existing = await db
       .select()
       .from(whoisContacts)
       .where(
@@ -311,7 +312,7 @@ export async function registerUserDomain(params: {
   }
 
   // Register domain upstream via PFS BYOS API
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   let upstreamDomain: Awaited<ReturnType<typeof driver.registerDomain>>['domain'];
   try {
     const res = await driver.registerDomain({
@@ -363,7 +364,8 @@ export async function registerUserDomain(params: {
   const registeredAt = new Date(upstreamDomain.registeredAt);
   const expiresAt = new Date(upstreamDomain.expiresAt);
 
-  db.insert(domains)
+  await db
+    .insert(domains)
     .values({
       id: domainId,
       userId: params.user.id,
@@ -383,7 +385,7 @@ export async function registerUserDomain(params: {
     })
     .run();
 
-  const saved = db.select().from(domains).where(eq(domains.id, domainId)).get()!;
+  const saved = (await db.select().from(domains).where(eq(domains.id, domainId)).get())!;
 
   await eventBus.emit('domain.registered', {
     userId: params.user.id,
@@ -400,9 +402,9 @@ export async function registerUserDomain(params: {
   return serializeDomain(saved, contactRow, suffixRow);
 }
 
-export function listUserDomains(userId: string) {
+export async function listUserDomains(userId: string) {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .select({
       domain: domains,
       contact: whoisContacts,
@@ -419,9 +421,9 @@ export function listUserDomains(userId: string) {
 }
 
 /** Resolves one of the user's domains by local id or upstream domain id. */
-function findUserDomainRow(userId: string, domainRef: string) {
+async function findUserDomainRow(userId: string, domainRef: string) {
   const db = getDb();
-  return db
+  return await db
     .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
     .from(domains)
     .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
@@ -436,8 +438,8 @@ function findUserDomainRow(userId: string, domainRef: string) {
 }
 
 /** `GET /api/domains/[id]` equivalent: one domain owned by the user. */
-export function getUserDomainDetail(userId: string, domainRef: string) {
-  const row = findUserDomainRow(userId, domainRef);
+export async function getUserDomainDetail(userId: string, domainRef: string) {
+  const row = await findUserDomainRow(userId, domainRef);
   if (!row) {
     throw new ApiError('Domain not found', 404, 'domain_not_found');
   }
@@ -456,7 +458,7 @@ export async function bindUserDomainContact(params: {
 }) {
   ensureEventListenersRegistered();
   const db = getDb();
-  const row = findUserDomainRow(params.user.id, params.domainRef);
+  const row = await findUserDomainRow(params.user.id, params.domainRef);
   if (!row) {
     throw new ApiError('Domain not found', 404, 'domain_not_found');
   }
@@ -464,7 +466,7 @@ export async function bindUserDomainContact(params: {
     throw new ApiError('Released domains cannot be updated', 409, 'domain_released');
   }
 
-  const contact = db
+  const contact = await db
     .select()
     .from(whoisContacts)
     .where(
@@ -481,17 +483,18 @@ export async function bindUserDomainContact(params: {
     throw new ApiError('Selected WHOIS holder was not found', 404, 'contact_not_found');
   }
 
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   await driver.bindDomainContact(row.domain.upstreamDomainId, {
     contactId: contact.upstreamContactId
   });
 
-  db.update(domains)
+  await db
+    .update(domains)
     .set({ contactId: contact.id, updatedAt: new Date() })
     .where(eq(domains.id, row.domain.id))
     .run();
 
-  const refreshed = db.select().from(domains).where(eq(domains.id, row.domain.id)).get()!;
+  const refreshed = (await db.select().from(domains).where(eq(domains.id, row.domain.id)).get())!;
 
   await eventBus.emit('domain.whois_updated', {
     userId: params.user.id,
@@ -518,7 +521,7 @@ export async function updateUserContactByRef(params: {
   label?: string;
 }): Promise<{ contact: WhoisContact; emailChanged: boolean }> {
   const db = getDb();
-  const existing = db
+  const existing = await db
     .select()
     .from(whoisContacts)
     .where(
@@ -535,11 +538,12 @@ export async function updateUserContactByRef(params: {
     throw new ApiError('Contact not found', 404, 'contact_not_found');
   }
 
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   const res = await driver.updateContact(existing.upstreamContactId, params.contact, params.label);
 
   const now = new Date();
-  db.update(whoisContacts)
+  await db
+    .update(whoisContacts)
     .set({
       label: res.contact.label,
       firstName: res.contact.firstName,
@@ -558,7 +562,11 @@ export async function updateUserContactByRef(params: {
     .where(eq(whoisContacts.id, existing.id))
     .run();
 
-  const updated = db.select().from(whoisContacts).where(eq(whoisContacts.id, existing.id)).get()!;
+  const updated = (await db
+    .select()
+    .from(whoisContacts)
+    .where(eq(whoisContacts.id, existing.id))
+    .get())!;
 
   return { contact: updated, emailChanged: res.emailChanged };
 }
@@ -571,7 +579,7 @@ export async function updateUserDomainNs(params: {
 }) {
   ensureEventListenersRegistered();
   const db = getDb();
-  const row = db
+  const row = await db
     .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
     .from(domains)
     .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
@@ -601,10 +609,11 @@ export async function updateUserDomainNs(params: {
     throw new ApiError('Nameservers are managed automatically for this suffix', 403, 'ns_managed');
   }
 
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   const updated = await driver.updateNameservers(row.domain.upstreamDomainId, params.nameservers);
 
-  db.update(domains)
+  await db
+    .update(domains)
     .set({
       nameserversJson: JSON.stringify(updated.nameservers),
       syncStatus: updated.syncStatus,
@@ -613,7 +622,7 @@ export async function updateUserDomainNs(params: {
     .where(eq(domains.id, row.domain.id))
     .run();
 
-  const refreshed = db.select().from(domains).where(eq(domains.id, row.domain.id)).get()!;
+  const refreshed = (await db.select().from(domains).where(eq(domains.id, row.domain.id)).get())!;
 
   await eventBus.emit('domain.ns_updated', {
     userId: params.user.id,
@@ -638,7 +647,7 @@ export async function renewUserDomain(params: {
 }) {
   ensureEventListenersRegistered();
   const db = getDb();
-  const row = db
+  const row = await db
     .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
     .from(domains)
     .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
@@ -664,7 +673,7 @@ export async function renewUserDomain(params: {
     );
   }
 
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   const renewed = await driver.renewDomain(
     row.domain.upstreamDomainId,
     RENEWAL_EXTEND_MONTHS,
@@ -672,7 +681,8 @@ export async function renewUserDomain(params: {
   );
 
   const newExpiresAt = new Date(renewed.newExpiresAt);
-  db.update(domains)
+  await db
+    .update(domains)
     .set({
       status: renewed.domain.status,
       expiresAt: newExpiresAt,
@@ -681,7 +691,7 @@ export async function renewUserDomain(params: {
     .where(eq(domains.id, row.domain.id))
     .run();
 
-  const refreshed = db.select().from(domains).where(eq(domains.id, row.domain.id)).get()!;
+  const refreshed = (await db.select().from(domains).where(eq(domains.id, row.domain.id)).get())!;
 
   await eventBus.emit('domain.renewed', {
     userId: params.user.id,
@@ -709,7 +719,7 @@ export async function updateUserDomainWhois(params: {
 }) {
   ensureEventListenersRegistered();
   const db = getDb();
-  const row = db
+  const row = await db
     .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
     .from(domains)
     .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
@@ -724,7 +734,7 @@ export async function updateUserDomainWhois(params: {
     throw new ApiError('Released domains cannot be updated', 409, 'domain_released');
   }
 
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   const now = new Date();
   let updatedContact: WhoisContact;
 
@@ -735,7 +745,8 @@ export async function updateUserDomainWhois(params: {
       params.contact,
       params.label
     );
-    db.update(whoisContacts)
+    await db
+      .update(whoisContacts)
       .set({
         label: res.contact.label,
         firstName: res.contact.firstName,
@@ -753,11 +764,11 @@ export async function updateUserDomainWhois(params: {
       })
       .where(eq(whoisContacts.id, row.contact.id))
       .run();
-    updatedContact = db
+    updatedContact = (await db
       .select()
       .from(whoisContacts)
       .where(eq(whoisContacts.id, row.contact.id))
-      .get()!;
+      .get())!;
   } else {
     // Domain lacked a local contact record: create and bind via PATCH /api/domains/[id]/whois
     updatedContact = await createLocalAndUpstreamContact({
@@ -768,13 +779,14 @@ export async function updateUserDomainWhois(params: {
     await driver.bindDomainContact(row.domain.upstreamDomainId, {
       contactId: updatedContact.upstreamContactId
     });
-    db.update(domains)
+    await db
+      .update(domains)
       .set({ contactId: updatedContact.id, updatedAt: now })
       .where(eq(domains.id, row.domain.id))
       .run();
   }
 
-  const refreshed = db.select().from(domains).where(eq(domains.id, row.domain.id)).get()!;
+  const refreshed = (await db.select().from(domains).where(eq(domains.id, row.domain.id)).get())!;
 
   await eventBus.emit('domain.whois_updated', {
     userId: params.user.id,
@@ -808,7 +820,7 @@ export async function suspendDomainInternal(params: {
   // 1. Prefer native upstream BYOS owner suspend API (MyBlogs >= 2026-12-16)
   let nativeSuspended = false;
   try {
-    const driver = getRegistryDriver();
+    const driver = await getRegistryDriver();
     await driver.suspendDomain(params.domain.upstreamDomainId, params.reason);
     nativeSuspended = true;
   } catch (err) {
@@ -817,7 +829,7 @@ export async function suspendDomainInternal(params: {
 
   // 2. Fallback: optionally push parking/hold NS to upstream PFS if configured
   if (!nativeSuspended) {
-    const rawSuspendedNs = getSetting('domains.suspendedNameservers');
+    const rawSuspendedNs = await getSetting('domains.suspendedNameservers');
     const suspendedNs = rawSuspendedNs
       .split(',')
       .map((s) => s.trim())
@@ -825,7 +837,7 @@ export async function suspendDomainInternal(params: {
 
     if (suspendedNs.length >= 2) {
       try {
-        const driver = getRegistryDriver();
+        const driver = await getRegistryDriver();
         await driver.updateNameservers(params.domain.upstreamDomainId, suspendedNs);
       } catch (err) {
         console.error('[domains] Failed to push suspended NS upstream:', err);
@@ -833,7 +845,8 @@ export async function suspendDomainInternal(params: {
     }
   }
 
-  db.update(domains)
+  await db
+    .update(domains)
     .set({
       status: 'suspended',
       suspendedNameserversJson: params.domain.suspendedNameserversJson || currentNsJson,
@@ -845,7 +858,7 @@ export async function suspendDomainInternal(params: {
     .run();
 
   if (params.emitEmail) {
-    const owner = db.select().from(users).where(eq(users.id, params.domain.userId)).get();
+    const owner = await db.select().from(users).where(eq(users.id, params.domain.userId)).get();
     if (owner) {
       await eventBus.emit('domain.suspended', {
         actorUserId: params.actorUserId,
@@ -877,7 +890,7 @@ export async function activateDomainInternal(domain: Domain): Promise<void> {
   // 1. Prefer native upstream BYOS owner activate API (MyBlogs >= 2026-12-16)
   let nativeActivated = false;
   try {
-    const driver = getRegistryDriver();
+    const driver = await getRegistryDriver();
     await driver.activateDomain(domain.upstreamDomainId);
     nativeActivated = true;
   } catch (err) {
@@ -891,14 +904,15 @@ export async function activateDomainInternal(domain: Domain): Promise<void> {
   // 2. Fallback: restore original NS if we switched to hold NS on older upstream
   if (!nativeActivated && restoreNs.length >= 2) {
     try {
-      const driver = getRegistryDriver();
+      const driver = await getRegistryDriver();
       await driver.updateNameservers(domain.upstreamDomainId, restoreNs);
     } catch (err) {
       console.error('[domains] Failed to restore NS upstream:', err);
     }
   }
 
-  db.update(domains)
+  await db
+    .update(domains)
     .set({
       status: 'active',
       nameserversJson: restoreNs.length ? JSON.stringify(restoreNs) : domain.nameserversJson,
@@ -916,7 +930,7 @@ export async function resendUserDomainWhoisVerification(params: {
   domainId: string;
 }): Promise<{ ok: boolean }> {
   const db = getDb();
-  const domain = db
+  const domain = await db
     .select()
     .from(domains)
     .where(and(eq(domains.id, params.domainId), eq(domains.userId, params.user.id)))
@@ -924,13 +938,13 @@ export async function resendUserDomainWhoisVerification(params: {
   if (!domain) {
     throw new ApiError('Domain not found', 404, 'domain_not_found');
   }
-  const driver = getRegistryDriver();
+  const driver = await getRegistryDriver();
   return driver.resendWhoisVerification(domain.upstreamDomainId);
 }
 
-export function listAllDomainsForAdmin(query?: string) {
+export async function listAllDomainsForAdmin(query?: string) {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .select({
       domain: domains,
       user: users,
@@ -972,7 +986,7 @@ export async function adminUpdateDomain(params: {
 }) {
   ensureEventListenersRegistered();
   const db = getDb();
-  const domain = db.select().from(domains).where(eq(domains.id, params.domainId)).get();
+  const domain = await db.select().from(domains).where(eq(domains.id, params.domainId)).get();
   if (!domain) {
     throw new ApiError('Domain not found', 404, 'domain_not_found');
   }
@@ -989,16 +1003,18 @@ export async function adminUpdateDomain(params: {
   } else if (params.status === 'active' && domain.status === 'suspended') {
     await activateDomainInternal(domain);
   } else if (params.status && params.status !== domain.status) {
-    db.update(domains)
+    await db
+      .update(domains)
       .set({ status: params.status, updatedAt: new Date() })
       .where(eq(domains.id, domain.id))
       .run();
   }
 
   if (params.nameservers?.length) {
-    const driver = getRegistryDriver();
+    const driver = await getRegistryDriver();
     const updated = await driver.updateNameservers(domain.upstreamDomainId, params.nameservers);
-    db.update(domains)
+    await db
+      .update(domains)
       .set({
         nameserversJson: JSON.stringify(updated.nameservers),
         syncStatus: updated.syncStatus,
@@ -1008,13 +1024,13 @@ export async function adminUpdateDomain(params: {
       .run();
   }
 
-  const refreshed = db
+  const refreshed = (await db
     .select({ domain: domains, contact: whoisContacts, suffix: suffixes })
     .from(domains)
     .leftJoin(whoisContacts, eq(domains.contactId, whoisContacts.id))
     .leftJoin(suffixes, eq(domains.suffixId, suffixes.id))
     .where(eq(domains.id, domain.id))
-    .get()!;
+    .get())!;
 
   return serializeDomain(refreshed.domain, refreshed.contact, refreshed.suffix);
 }

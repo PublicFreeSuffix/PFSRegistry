@@ -25,7 +25,7 @@ export async function requireUser(_req?: Request): Promise<User> {
   if (user.bannedAt) {
     throw new ApiError('Your account has been suspended', 403, 'account_banned');
   }
-  if (!isUserGithubVerificationSatisfied(user)) {
+  if (!(await isUserGithubVerificationSatisfied(user))) {
     throw new ApiError(
       'GitHub developer verification is required before using this service',
       403,

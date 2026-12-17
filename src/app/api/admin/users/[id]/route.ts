@@ -8,10 +8,7 @@ import { clientIp } from '@/core/net/real-ip';
 import { recordAuditLog } from '@/core/events/listeners';
 import { banUserCascade, unbanUser } from '@/services/users';
 
-export async function PATCH(
-  req: Request,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const admin = await requireAdmin();
     const { id } = await context.params;
@@ -39,18 +36,19 @@ export async function PATCH(
     }
 
     const db = getDb();
-    const target = db.select().from(users).where(eq(users.id, id)).get();
+    const target = await db.select().from(users).where(eq(users.id, id)).get();
     if (!target) throw new ApiError('User not found', 404, 'user_not_found');
 
     if (body.action === 'set_quota') {
       if (body.domainQuota === undefined) {
         throw new ApiError('domainQuota is required', 400, 'validation_error');
       }
-      db.update(users)
+      await db
+        .update(users)
         .set({ domainQuota: body.domainQuota, updatedAt: new Date() })
         .where(eq(users.id, id))
         .run();
-      recordAuditLog({
+      await recordAuditLog({
         actorUserId: admin.id,
         action: 'admin.user_quota_updated',
         targetType: 'user',
@@ -66,11 +64,12 @@ export async function PATCH(
       if (id === admin.id && body.role !== 'admin') {
         throw new ApiError('Cannot demote yourself', 400, 'cannot_demote_self');
       }
-      db.update(users)
+      await db
+        .update(users)
         .set({ role: body.role, updatedAt: new Date() })
         .where(eq(users.id, id))
         .run();
-      recordAuditLog({
+      await recordAuditLog({
         actorUserId: admin.id,
         action: 'admin.user_role_updated',
         targetType: 'user',

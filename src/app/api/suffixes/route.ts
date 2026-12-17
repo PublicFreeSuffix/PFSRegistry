@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
  * Public catalog of enabled suffixes available for registration on this panel.
  */
 export async function GET() {
-  const rows = listEnabledSuffixes();
+  const rows = await listEnabledSuffixes();
   return NextResponse.json({
     suffixes: rows.map((s) => ({
       id: s.id,

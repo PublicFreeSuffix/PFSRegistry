@@ -9,7 +9,7 @@ import {
 export async function POST() {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE_NAME)?.value;
-  destroySessionByToken(token);
+  await destroySessionByToken(token);
   await clearSessionCookie();
   return NextResponse.json({ ok: true });
 }

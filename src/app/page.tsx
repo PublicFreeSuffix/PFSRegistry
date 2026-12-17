@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
   const { site, user } = await getPageContext();
-  const suffixes = listEnabledSuffixes().map((s) => ({
+  const suffixes = (await listEnabledSuffixes()).map((s) => ({
     id: s.id,
     suffix: s.suffix,
     suffixUnicode: s.suffixUnicode,
@@ -23,7 +23,7 @@ export default async function HomePage() {
   }));
 
   const db = getDb();
-  const countRow = db
+  const countRow = await db
     .select({ count: sql<number>`count(*)` })
     .from(domains)
     .where(ne(domains.status, 'released'))

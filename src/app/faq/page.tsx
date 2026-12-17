@@ -8,7 +8,7 @@ import { getFaqItems } from '@/core/content/faq';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const site = getPublicSiteConfig();
+  const site = await getPublicSiteConfig();
   const title = `FAQ — Free Domain & DNS Guide`;
   const description = `Frequently asked questions about ${site.brandName}: free 1–3 year domain registration, custom NS delegation (Cloudflare / IPv6 / Let's Encrypt), invite quota rewards, WHOIS, and anti-abuse.`;
   return {

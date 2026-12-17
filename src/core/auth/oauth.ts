@@ -15,8 +15,10 @@ export interface OAuthProviderConfig {
   clientSecret: string;
 }
 
-export function getOAuthProviderConfig(provider: OAuthProvider): OAuthProviderConfig | null {
-  const resolved = resolveOAuthProviderBySlug(provider);
+export async function getOAuthProviderConfig(
+  provider: OAuthProvider
+): Promise<OAuthProviderConfig | null> {
+  const resolved = await resolveOAuthProviderBySlug(provider);
   if (!resolved) return null;
   return { clientId: resolved.clientId, clientSecret: resolved.clientSecret };
 }
@@ -125,11 +127,14 @@ export function checkGithubAccountAge(
   };
 }
 
-export function isUserGithubVerificationSatisfied(user: User, now: Date = new Date()): boolean {
-  if (!getSettingBool('auth.requireGithubVerify')) return true;
+export async function isUserGithubVerificationSatisfied(
+  user: User,
+  now: Date = new Date()
+): Promise<boolean> {
+  if (!(await getSettingBool('auth.requireGithubVerify'))) return true;
   if (user.role === 'admin') return true;
   if (!user.githubVerifiedAt) return false;
-  const minMonths = getSettingInt('auth.githubMinAgeMonths', 0);
+  const minMonths = await getSettingInt('auth.githubMinAgeMonths', 0);
   if (minMonths > 0) {
     return checkGithubAccountAge(user.githubCreatedAt, minMonths, now).eligible;
   }
@@ -321,17 +326,17 @@ export class OAuthSignInError extends Error {
  * Enforces strict 1:1 mapping (one GitHub account -> at most one local user, and vice versa)
  * and the configured minimum GitHub account age.
  */
-export function linkAndVerifyGithubForUser(params: {
+export async function linkAndVerifyGithubForUser(params: {
   userId: string;
   profile: OAuthProfile;
   now?: Date;
-}): User {
+}): Promise<User> {
   if (params.profile.provider !== 'github') {
     throw new OAuthSignInError('oauth_failed', 'GitHub OAuth profile is required');
   }
   const db = getDb();
   const now = params.now ?? new Date();
-  const user = db.select().from(users).where(eq(users.id, params.userId)).get();
+  const user = await db.select().from(users).where(eq(users.id, params.userId)).get();
   if (!user) {
     throw new OAuthSignInError('oauth_failed', 'Target user not found');
   }
@@ -339,8 +344,7 @@ export function linkAndVerifyGithubForUser(params: {
     throw new OAuthSignInError('banned', 'Account is banned');
   }
 
-  // Strict 1:1 check A: Is this GitHub account already linked to ANOTHER user in oauth_accounts?
-  const existingOauth = db
+  const existingOauth = await db
     .select()
     .from(oauthAccounts)
     .where(
@@ -357,8 +361,7 @@ export function linkAndVerifyGithubForUser(params: {
     );
   }
 
-  // Strict 1:1 check B: Is this GitHub account already recorded on ANOTHER user row?
-  const existingUserByGh = db
+  const existingUserByGh = await db
     .select()
     .from(users)
     .where(eq(users.githubAccountId, params.profile.providerAccountId))
@@ -370,7 +373,6 @@ export function linkAndVerifyGithubForUser(params: {
     );
   }
 
-  // Strict 1:1 check C: Does this user already have a DIFFERENT GitHub account linked?
   if (user.githubAccountId && user.githubAccountId !== params.profile.providerAccountId) {
     throw new OAuthSignInError(
       'github_already_linked',
@@ -378,8 +380,7 @@ export function linkAndVerifyGithubForUser(params: {
     );
   }
 
-  // Minimum GitHub account age check
-  const minMonths = getSettingInt('auth.githubMinAgeMonths', 0);
+  const minMonths = await getSettingInt('auth.githubMinAgeMonths', 0);
   const ageCheck = checkGithubAccountAge(params.profile.createdAt, minMonths, now);
   if (!ageCheck.eligible) {
     throw new OAuthSignInError(
@@ -390,43 +391,36 @@ export function linkAndVerifyGithubForUser(params: {
 
   const ghCreatedAt = params.profile.createdAt ? new Date(params.profile.createdAt) : null;
 
-  db.transaction((tx) => {
-    if (!existingOauth) {
-      tx.insert(oauthAccounts)
-        .values({
-          id: crypto.randomUUID(),
-          userId: user.id,
-          provider: 'github',
-          providerAccountId: params.profile.providerAccountId,
-          providerEmail: params.profile.email,
-          providerUsername: params.profile.username,
-          createdAt: now
-        })
-        .run();
-    }
-
-    tx.update(users)
-      .set({
-        githubAccountId: params.profile.providerAccountId,
-        githubUsername: params.profile.username,
-        githubCreatedAt: ghCreatedAt && !Number.isNaN(ghCreatedAt.getTime()) ? ghCreatedAt : null,
-        githubVerifiedAt: now,
-        updatedAt: now
+  if (!existingOauth) {
+    await db
+      .insert(oauthAccounts)
+      .values({
+        id: crypto.randomUUID(),
+        userId: user.id,
+        provider: 'github',
+        providerAccountId: params.profile.providerAccountId,
+        providerEmail: params.profile.email,
+        providerUsername: params.profile.username,
+        createdAt: now
       })
-      .where(eq(users.id, user.id))
       .run();
-  });
+  }
 
-  return db.select().from(users).where(eq(users.id, user.id)).get()!;
+  await db
+    .update(users)
+    .set({
+      githubAccountId: params.profile.providerAccountId,
+      githubUsername: params.profile.username,
+      githubCreatedAt: ghCreatedAt && !Number.isNaN(ghCreatedAt.getTime()) ? ghCreatedAt : null,
+      githubVerifiedAt: now,
+      updatedAt: now
+    })
+    .where(eq(users.id, user.id))
+    .run();
+
+  return (await db.select().from(users).where(eq(users.id, user.id)).get())!;
 }
 
-/**
- * Finds or creates a user from an OAuth profile.
- * Enforces:
- * - Banned users cannot log in.
- * - Invite-only registration mode for new users.
- * - Referral bonus quota (+inviteRewardQuota to both inviter & invitee) when invite system is enabled.
- */
 export async function completeOAuthSignIn(params: {
   profile: OAuthProfile;
   inviteCode?: string | null;
@@ -436,8 +430,8 @@ export async function completeOAuthSignIn(params: {
   ensureEventListenersRegistered();
   const db = getDb();
   const now = new Date();
-  const requireGhVerify = getSettingBool('auth.requireGithubVerify');
-  const minGhMonths = getSettingInt('auth.githubMinAgeMonths', 0);
+  const requireGhVerify = await getSettingBool('auth.requireGithubVerify');
+  const minGhMonths = await getSettingInt('auth.githubMinAgeMonths', 0);
   const ghCreatedDate =
     params.profile.provider === 'github' && params.profile.createdAt
       ? new Date(params.profile.createdAt)
@@ -445,7 +439,6 @@ export async function completeOAuthSignIn(params: {
   const validGhCreatedDate =
     ghCreatedDate && !Number.isNaN(ghCreatedDate.getTime()) ? ghCreatedDate : null;
 
-  // Enforce GitHub minimum account age upfront for direct GitHub sign-ins when verification is required
   if (params.profile.provider === 'github' && requireGhVerify && minGhMonths > 0) {
     const ageCheck = checkGithubAccountAge(validGhCreatedDate, minGhMonths, now);
     if (!ageCheck.eligible) {
@@ -456,8 +449,7 @@ export async function completeOAuthSignIn(params: {
     }
   }
 
-  // 1. Check existing OAuth binding
-  const existingBinding = db
+  const existingBinding = await db
     .select({ user: users })
     .from(oauthAccounts)
     .innerJoin(users, eq(oauthAccounts.userId, users.id))
@@ -475,7 +467,8 @@ export async function completeOAuthSignIn(params: {
     }
     let finalUser = existingBinding.user;
     if (params.profile.provider === 'github') {
-      db.update(users)
+      await db
+        .update(users)
         .set({
           githubAccountId: params.profile.providerAccountId,
           githubUsername: params.profile.username,
@@ -485,17 +478,20 @@ export async function completeOAuthSignIn(params: {
         })
         .where(eq(users.id, existingBinding.user.id))
         .run();
-      finalUser = db.select().from(users).where(eq(users.id, existingBinding.user.id)).get()!;
+      finalUser = (await db
+        .select()
+        .from(users)
+        .where(eq(users.id, existingBinding.user.id))
+        .get())!;
     }
     return {
       user: finalUser,
       isNewUser: false,
-      needsGithubVerification: !isUserGithubVerificationSatisfied(finalUser, now)
+      needsGithubVerification: !(await isUserGithubVerificationSatisfied(finalUser, now))
     };
   }
 
-  // 2. Check existing user by email (links second OAuth provider or admin email)
-  const existingByEmail = db
+  const existingByEmail = await db
     .select()
     .from(users)
     .where(eq(users.email, params.profile.email))
@@ -506,7 +502,6 @@ export async function completeOAuthSignIn(params: {
       throw new OAuthSignInError('banned', 'Account is banned');
     }
     if (params.profile.provider === 'github') {
-      // Enforce strict 1:1 GitHub binding
       if (
         existingByEmail.githubAccountId &&
         existingByEmail.githubAccountId !== params.profile.providerAccountId
@@ -516,7 +511,7 @@ export async function completeOAuthSignIn(params: {
           'This email account is already linked to a different GitHub account.'
         );
       }
-      const otherGhOwner = db
+      const otherGhOwner = await db
         .select({ id: users.id })
         .from(users)
         .where(eq(users.githubAccountId, params.profile.providerAccountId))
@@ -529,51 +524,54 @@ export async function completeOAuthSignIn(params: {
       }
     }
 
-    db.transaction((tx) => {
-      tx.insert(oauthAccounts)
-        .values({
-          id: crypto.randomUUID(),
-          userId: existingByEmail.id,
-          provider: params.profile.provider,
-          providerAccountId: params.profile.providerAccountId,
-          providerEmail: params.profile.email,
-          providerUsername: params.profile.username,
-          createdAt: now
+    await db
+      .insert(oauthAccounts)
+      .values({
+        id: crypto.randomUUID(),
+        userId: existingByEmail.id,
+        provider: params.profile.provider,
+        providerAccountId: params.profile.providerAccountId,
+        providerEmail: params.profile.email,
+        providerUsername: params.profile.username,
+        createdAt: now
+      })
+      .run();
+
+    if (params.profile.provider === 'github') {
+      await db
+        .update(users)
+        .set({
+          githubAccountId: params.profile.providerAccountId,
+          githubUsername: params.profile.username,
+          githubCreatedAt: validGhCreatedDate,
+          githubVerifiedAt: now,
+          updatedAt: now
         })
+        .where(eq(users.id, existingByEmail.id))
         .run();
+    }
 
-      if (params.profile.provider === 'github') {
-        tx.update(users)
-          .set({
-            githubAccountId: params.profile.providerAccountId,
-            githubUsername: params.profile.username,
-            githubCreatedAt: validGhCreatedDate,
-            githubVerifiedAt: now,
-            updatedAt: now
-          })
-          .where(eq(users.id, existingByEmail.id))
-          .run();
-      }
-    });
-
-    const refreshed = db.select().from(users).where(eq(users.id, existingByEmail.id)).get()!;
+    const refreshed = (await db
+      .select()
+      .from(users)
+      .where(eq(users.id, existingByEmail.id))
+      .get())!;
     return {
       user: refreshed,
       isNewUser: false,
-      needsGithubVerification: !isUserGithubVerificationSatisfied(refreshed, now)
+      needsGithubVerification: !(await isUserGithubVerificationSatisfied(refreshed, now))
     };
   }
 
-  // 3. New user registration — check invite-only mode and resolve inviter
-  const inviteEnabled = getSettingBool('invite.enabled');
-  const inviteOnlyMode = getSettingBool('invite.onlyMode');
-  const initialQuota = getSettingInt('quota.initialPerUser', 2);
-  const rewardQuota = inviteEnabled ? getSettingInt('invite.rewardQuota', 1) : 0;
+  const inviteEnabled = await getSettingBool('invite.enabled');
+  const inviteOnlyMode = await getSettingBool('invite.onlyMode');
+  const initialQuota = await getSettingInt('quota.initialPerUser', 2);
+  const rewardQuota = inviteEnabled ? await getSettingInt('invite.rewardQuota', 1) : 0;
 
   const normalizedInvite = params.inviteCode?.trim().toUpperCase() || '';
   let inviter: User | null = null;
   if (normalizedInvite) {
-    const found = db.select().from(users).where(eq(users.inviteCode, normalizedInvite)).get();
+    const found = await db.select().from(users).where(eq(users.inviteCode, normalizedInvite)).get();
     if (found && !found.bannedAt) {
       inviter = found;
     }
@@ -590,74 +588,75 @@ export async function completeOAuthSignIn(params: {
   const bonusForInvitee = inviter && inviteEnabled ? rewardQuota : 0;
   const finalInitialQuota = initialQuota + bonusForInvitee;
 
-  // Generate unique invite code
   let newInviteCode = generateInviteCode(8);
-  while (db.select().from(users).where(eq(users.inviteCode, newInviteCode)).get()) {
+  while (await db.select().from(users).where(eq(users.inviteCode, newInviteCode)).get()) {
     newInviteCode = generateInviteCode(8);
   }
 
-  db.transaction((tx) => {
-    tx.insert(users)
-      .values({
-        id: newUserId,
-        email: params.profile.email,
-        name: params.profile.name,
-        avatarUrl: params.profile.avatarUrl,
-        role: 'user',
-        domainQuota: finalInitialQuota,
-        inviteCode: newInviteCode,
-        invitedById: inviter?.id ?? null,
-        locale: params.locale ?? 'en',
-        ...(params.profile.provider === 'github'
-          ? {
-              githubAccountId: params.profile.providerAccountId,
-              githubUsername: params.profile.username,
-              githubCreatedAt: validGhCreatedDate,
-              githubVerifiedAt: now
-            }
-          : {}),
-        lastLoginIp: params.ipAddress ?? null,
-        lastLoginAt: now,
-        createdAt: now,
+  await db
+    .insert(users)
+    .values({
+      id: newUserId,
+      email: params.profile.email,
+      name: params.profile.name,
+      avatarUrl: params.profile.avatarUrl,
+      role: 'user',
+      domainQuota: finalInitialQuota,
+      inviteCode: newInviteCode,
+      invitedById: inviter?.id ?? null,
+      locale: params.locale ?? 'en',
+      ...(params.profile.provider === 'github'
+        ? {
+            githubAccountId: params.profile.providerAccountId,
+            githubUsername: params.profile.username,
+            githubCreatedAt: validGhCreatedDate,
+            githubVerifiedAt: now
+          }
+        : {}),
+      lastLoginIp: params.ipAddress ?? null,
+      lastLoginAt: now,
+      createdAt: now,
+      updatedAt: now
+    })
+    .run();
+
+  await db
+    .insert(oauthAccounts)
+    .values({
+      id: crypto.randomUUID(),
+      userId: newUserId,
+      provider: params.profile.provider,
+      providerAccountId: params.profile.providerAccountId,
+      providerEmail: params.profile.email,
+      providerUsername: params.profile.username,
+      createdAt: now
+    })
+    .run();
+
+  if (inviter && inviteEnabled && rewardQuota > 0) {
+    await db
+      .update(users)
+      .set({
+        domainQuota: sql`${users.domainQuota} + ${rewardQuota}`,
         updatedAt: now
       })
+      .where(eq(users.id, inviter.id))
       .run();
 
-    tx.insert(oauthAccounts)
+    await db
+      .insert(referrals)
       .values({
         id: crypto.randomUUID(),
-        userId: newUserId,
-        provider: params.profile.provider,
-        providerAccountId: params.profile.providerAccountId,
-        providerEmail: params.profile.email,
-        providerUsername: params.profile.username,
+        inviterId: inviter.id,
+        inviteeId: newUserId,
+        inviterReward: rewardQuota,
+        inviteeReward: rewardQuota,
         createdAt: now
       })
       .run();
+  }
 
-    if (inviter && inviteEnabled && rewardQuota > 0) {
-      tx.update(users)
-        .set({
-          domainQuota: sql`${users.domainQuota} + ${rewardQuota}`,
-          updatedAt: now
-        })
-        .where(eq(users.id, inviter.id))
-        .run();
-
-      tx.insert(referrals)
-        .values({
-          id: crypto.randomUUID(),
-          inviterId: inviter.id,
-          inviteeId: newUserId,
-          inviterReward: rewardQuota,
-          inviteeReward: rewardQuota,
-          createdAt: now
-        })
-        .run();
-    }
-  });
-
-  const createdUser = db.select().from(users).where(eq(users.id, newUserId)).get()!;
+  const createdUser = (await db.select().from(users).where(eq(users.id, newUserId)).get())!;
 
   await eventBus.emit('user.registered', {
     userId: createdUser.id,
@@ -669,7 +668,7 @@ export async function completeOAuthSignIn(params: {
   });
 
   if (inviter && inviteEnabled && rewardQuota > 0) {
-    const refreshedInviter = db.select().from(users).where(eq(users.id, inviter.id)).get();
+    const refreshedInviter = await db.select().from(users).where(eq(users.id, inviter.id)).get();
     await eventBus.emit('referral.completed', {
       inviterId: inviter.id,
       inviterEmail: inviter.email,
@@ -686,6 +685,6 @@ export async function completeOAuthSignIn(params: {
   return {
     user: createdUser,
     isNewUser: true,
-    needsGithubVerification: !isUserGithubVerificationSatisfied(createdUser, now)
+    needsGithubVerification: !(await isUserGithubVerificationSatisfied(createdUser, now))
   };
 }

@@ -3,10 +3,10 @@ import { getPublicSiteConfig } from '@/services/settings';
 
 export const dynamic = 'force-dynamic';
 
-export default function manifest(): MetadataRoute.Manifest {
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
   let brandName = 'PFS Registry';
   try {
-    brandName = getPublicSiteConfig().brandName;
+    brandName = (await getPublicSiteConfig()).brandName;
   } catch {
     // Fallback during build
   }

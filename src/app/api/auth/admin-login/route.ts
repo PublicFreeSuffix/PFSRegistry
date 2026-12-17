@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     const body = adminLoginSchema.parse(await req.json());
     const email = body.email.toLowerCase();
     const db = getDb();
-    const user = db.select().from(users).where(eq(users.email, email)).get();
+    const user = await db.select().from(users).where(eq(users.email, email)).get();
 
     if (!user || user.role !== 'admin' || !user.passwordHash) {
       throw new ApiError('Invalid administrator credentials', 401, 'invalid_credentials');
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
       throw new ApiError('Invalid administrator credentials', 401, 'invalid_credentials');
     }
 
-    const { token, expiresAt } = createSessionForUser({
+    const { token, expiresAt } = await createSessionForUser({
       userId: user.id,
       ipAddress: clientIp(req),
       userAgent: req.headers.get('user-agent') ?? undefined

@@ -3,11 +3,11 @@ import { getPublicSiteConfig } from '@/services/settings';
 
 export const dynamic = 'force-dynamic';
 
-export default function robots(): MetadataRoute.Robots {
+export default async function robots(): Promise<MetadataRoute.Robots> {
   let baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || '';
   if (!baseUrl) {
     try {
-      baseUrl = getPublicSiteConfig().homepageUrl.trim();
+      baseUrl = (await getPublicSiteConfig()).homepageUrl.trim();
     } catch {
       // ignore
     }

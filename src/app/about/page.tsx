@@ -12,7 +12,7 @@ import { listEnabledSuffixes } from '@/services/suffixes';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const site = getPublicSiteConfig();
+  const site = await getPublicSiteConfig();
   const title = `About ${site.brandName}`;
   const description = `Learn about ${site.brandName}, a public-benefit free domain project offering 1–3 year registration, custom NS delegation, and free renewals with zero ads.`;
   return {
@@ -32,13 +32,13 @@ export default async function AboutPage() {
   const origin = host ? `${proto}://${host}` : undefined;
 
   const db = getDb();
-  const countRow = db
+  const countRow = await db
     .select({ count: sql<number>`count(*)` })
     .from(domains)
     .where(ne(domains.status, 'released'))
     .get();
   const totalRegisteredDomains = Number(countRow?.count ?? 0);
-  const activeSuffixCount = listEnabledSuffixes().length;
+  const activeSuffixCount = (await listEnabledSuffixes()).length;
 
   return (
     <NarrowShell site={site} user={user}>

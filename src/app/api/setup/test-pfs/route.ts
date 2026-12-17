@@ -12,7 +12,7 @@ const testPfsSchema = z.object({
 export async function POST(req: Request) {
   try {
     // Allow unauthenticated access ONLY before initial setup is completed
-    if (isSetupCompleted()) {
+    if (await isSetupCompleted()) {
       await requireAdmin();
     }
 
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
       throw new ApiError('PFS Base URL must start with https:// or http://', 400, 'invalid_url');
     }
 
-    const driver = getRegistryDriver({
+    const driver = await getRegistryDriver({
       baseUrl: body.baseUrl,
       apiToken: body.apiToken
     });

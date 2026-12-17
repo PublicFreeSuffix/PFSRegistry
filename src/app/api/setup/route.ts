@@ -10,7 +10,7 @@ import { runInitialSetup } from '@/services/setup';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  return NextResponse.json({ setupCompleted: isSetupCompleted() });
+  return NextResponse.json({ setupCompleted: await isSetupCompleted() });
 }
 
 export async function POST(req: Request) {
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     const ipAddress = clientIp(req);
     const { adminId, email } = await runInitialSetup(body, ipAddress);
 
-    const { token, expiresAt } = createSessionForUser({
+    const { token, expiresAt } = await createSessionForUser({
       userId: adminId,
       ipAddress,
       userAgent: req.headers.get('user-agent') ?? undefined

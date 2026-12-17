@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default async function InvitesPage() {
   const { site, user } = await getPageContext({ requireAuth: true });
-  const overview = getUserReferralOverview(user!.id);
+  const overview = await getUserReferralOverview(user!.id);
 
   return (
     <NarrowShell site={site} user={user}>

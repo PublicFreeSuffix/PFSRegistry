@@ -138,8 +138,14 @@ export function AdminConsoleClient() {
   useEffect(() => {
     void loadSuffixes();
     void fetch('/api/admin/domains?pageSize=5')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { activeCount?: number; suspendedCount?: number } | null) => {
+      .then(
+        (res) =>
+          (res.ok ? res.json() : null) as Promise<{
+            activeCount?: number;
+            suspendedCount?: number;
+          } | null>
+      )
+      .then((data) => {
         if (!data) return;
         setKpi((prev) => ({
           ...prev,
@@ -1057,45 +1063,34 @@ export function AdminConsoleClient() {
 
               <Card>
                 <CardHeader className='pb-2'>
-                  <CardTitle className='text-sm'>{dict.admin.smtpSection}</CardTitle>
+                  <CardTitle className='text-sm'>
+                    HTTP Email Settings (Cloudflare Workers)
+                  </CardTitle>
+                  <p className='text-muted-foreground text-xs'>
+                    Enter <code>resend</code>, <code>brevo</code>, or a custom <code>https://</code>{' '}
+                    mail webhook URL with your API key.
+                  </p>
                 </CardHeader>
                 <CardContent className='space-y-3'>
                   <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
                     <div className='space-y-1'>
-                      <Label className='text-xs'>SMTP Host</Label>
+                      <Label className='text-xs'>Mail Provider / Webhook URL</Label>
                       <Input
                         value={settings.smtpHost}
                         onChange={(e) => setSettings({ ...settings, smtpHost: e.target.value })}
-                        placeholder='smtp.example.com'
-                      />
-                    </div>
-                    <div className='space-y-1'>
-                      <Label className='text-xs'>SMTP Port</Label>
-                      <Input
-                        type='number'
-                        value={settings.smtpPort}
-                        onChange={(e) =>
-                          setSettings({ ...settings, smtpPort: Number(e.target.value) })
-                        }
-                      />
-                    </div>
-                    <div className='space-y-1'>
-                      <Label className='text-xs'>SMTP Username</Label>
-                      <Input
-                        value={settings.smtpUser}
-                        onChange={(e) => setSettings({ ...settings, smtpUser: e.target.value })}
+                        placeholder='resend | brevo | https://...'
                       />
                     </div>
                     <div className='space-y-1'>
                       <Label className='text-xs'>
-                        SMTP Password{' '}
+                        API Key / Bearer Token{' '}
                         {settings.smtpPassMasked && (
                           <span className='text-muted-foreground'>({settings.smtpPassMasked})</span>
                         )}
                       </Label>
                       <Input
                         type='password'
-                        placeholder='Leave blank to keep'
+                        placeholder='re_... / xkeysib-... (leave blank to keep)'
                         value={secretInputs.smtpPass}
                         onChange={(e) =>
                           setSecretInputs({ ...secretInputs, smtpPass: e.target.value })

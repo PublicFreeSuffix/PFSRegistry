@@ -15,16 +15,16 @@ export function setTestRegistryDriver(driver: RegistryDriver | null): void {
   globalForDriver.__pfsTestRegistryDriver = driver;
 }
 
-export function getRegistryDriver(override?: {
+export async function getRegistryDriver(override?: {
   baseUrl?: string;
   apiToken?: string;
-}): RegistryDriver {
+}): Promise<RegistryDriver> {
   if (globalForDriver.__pfsTestRegistryDriver) {
     return globalForDriver.__pfsTestRegistryDriver;
   }
 
-  const baseUrl = override?.baseUrl ?? getSetting('pfs.apiBaseUrl');
-  const apiToken = override?.apiToken ?? getSetting('pfs.apiToken');
+  const baseUrl = override?.baseUrl ?? (await getSetting('pfs.apiBaseUrl'));
+  const apiToken = override?.apiToken ?? (await getSetting('pfs.apiToken'));
 
   if (baseUrl === 'mock://local' || process.env.PFS_REGISTRY_DRIVER === 'mock') {
     return new MockRegistryDriver();

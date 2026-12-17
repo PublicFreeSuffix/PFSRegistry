@@ -8,7 +8,7 @@ import { getPublicSiteConfig } from '@/services/settings';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const site = getPublicSiteConfig();
+  const site = await getPublicSiteConfig();
   const title = `Report Abuse & Earn Quota Rewards`;
   const description = `Report phishing, malware, spam, or policy abuse on ${site.brandName}. Verified community abuse reports earn bonus free domain registration quota.`;
   return {

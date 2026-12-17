@@ -1,72 +1,66 @@
 import { NextResponse } from 'next/server';
-import nodemailer from 'nodemailer';
 import { z } from 'zod';
 import { ApiError, handleApiError, requireAdmin } from '@/core/auth/guards';
+import { checkRequestRateLimit } from '@/core/net/rate-limit';
+import { sendViaHttpMail } from '@/core/drivers/mail/http';
 import { isSetupCompleted } from '@/services/settings';
-import { buildTestEmail } from '@/core/drivers/mail/templates';
 
 export const dynamic = 'force-dynamic';
 
-const testSmtpSchema = z.object({
-  host: z.string().trim().min(1, 'SMTP host is required').max(255),
-  port: z.coerce.number().int().min(1).max(65535).default(587),
-  secure: z.boolean().default(false),
-  user: z.string().trim().max(255).optional().default(''),
-  pass: z.string().max(512).optional().default(''),
+const testMailSchema = z.object({
+  host: z
+    .string()
+    .trim()
+    .min(1, 'Mail provider ("resend", "brevo", or https:// URL) is required')
+    .max(255),
+  port: z.coerce.number().int().min(1).max(65535).default(443),
+  secure: z.boolean().default(true),
+  user: z.string().trim().max(255).default(''),
+  pass: z.string().max(512).default(''),
   fromEmail: z.string().trim().email('Valid From email is required'),
-  fromName: z.string().trim().max(120).optional().default('PFS Registry'),
+  fromName: z.string().trim().max(120).default('PFS Registry'),
   toEmail: z.string().trim().email('Valid recipient email is required')
 });
 
-/**
- * POST /api/setup/test-smtp
- * Tests arbitrary SMTP credentials (used during Setup Wizard before saving, or by Admin).
- */
 export async function POST(req: Request) {
   try {
-    if (isSetupCompleted()) {
+    const rl = checkRequestRateLimit(req, 'setup.submit');
+    if (!rl.allowed) {
+      throw new ApiError('Too many test requests, please try again later', 429, 'rate_limited');
+    }
+
+    if (await isSetupCompleted()) {
       await requireAdmin();
     }
 
-    const body = testSmtpSchema.parse(await req.json());
-    const transporter = nodemailer.createTransport({
-      host: body.host,
-      port: body.port,
-      secure: body.secure,
-      ...(body.user ? { auth: { user: body.user, pass: body.pass } } : {}),
-      connectionTimeout: 10_000,
-      greetingTimeout: 10_000,
-      socketTimeout: 15_000
-    });
+    const input = testMailSchema.parse(await req.json());
+    const result = await sendViaHttpMail(
+      {
+        providerOrUrl: input.host,
+        apiKey: input.pass,
+        fromEmail: input.fromEmail,
+        fromName: input.fromName
+      },
+      {
+        to: input.toEmail,
+        subject: `[${input.fromName || 'PFS Registry'}] HTTP Mail Test Successful`,
+        text: 'Your Cloudflare Workers HTTP mail configuration is working properly!',
+        html: `<p>Your <strong>${input.fromName || 'PFS Registry'}</strong> HTTP mail configuration is working properly on Cloudflare Workers!</p>`
+      }
+    );
 
-    await transporter.verify();
-    const tpl = buildTestEmail();
-    const from = body.fromName
-      ? `"${body.fromName.replace(/"/g, '')}" <${body.fromEmail}>`
-      : body.fromEmail;
-
-    const info = await transporter.sendMail({
-      from,
-      to: body.toEmail,
-      subject: tpl.subject,
-      html: tpl.html,
-      text: tpl.text
-    });
+    if (result.status !== 'sent') {
+      return NextResponse.json(
+        { ok: false, error: result.error || 'Mail test failed' },
+        { status: 400 }
+      );
+    }
 
     return NextResponse.json({
       ok: true,
-      messageId: info.messageId
+      messageId: result.messageId ?? 'ok'
     });
   } catch (err) {
-    if (err instanceof ApiError) return handleApiError(err);
-    if (err instanceof z.ZodError) return handleApiError(err);
-    return NextResponse.json(
-      {
-        ok: false,
-        error: err instanceof Error ? err.message : 'SMTP connection or delivery failed',
-        code: 'smtp_test_failed'
-      },
-      { status: 400 }
-    );
+    return handleApiError(err);
   }
 }

@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default async function MyDomainsPage() {
   const { site, user } = await getPageContext({ requireAuth: true });
-  const domains = listUserDomains(user!.id);
+  const domains = await listUserDomains(user!.id);
 
   return (
     <NarrowShell site={site} user={user}>

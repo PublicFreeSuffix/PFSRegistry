@@ -18,7 +18,7 @@ export async function GET(req: Request) {
       Math.max(5, Number.parseInt(url.searchParams.get('pageSize') || '10', 10) || 10)
     );
 
-    const all = listUsersForAdmin(q);
+    const all = await listUsersForAdmin(q);
     const totalUsers = all.length;
     const bannedCount = all.filter((u) => u.banned).length;
 

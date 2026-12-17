@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   try {
     await requireAdmin();
     const body = testEmailSchema.parse(await req.json());
-    const tpl = buildTestEmail();
+    const tpl = await buildTestEmail();
     const result = await sendMail({
       to: body.to,
       template: 'smtp_test',

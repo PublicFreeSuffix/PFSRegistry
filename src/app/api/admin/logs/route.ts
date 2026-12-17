@@ -55,14 +55,14 @@ export async function GET(req: Request) {
             ? webhookDeliveries.event
             : webhookDeliveries.createdAt;
 
-      const totalRow = db
+      const totalRow = await db
         .select({ count: sql<number>`count(*)` })
         .from(webhookDeliveries)
         .where(whereClause)
         .get();
       const total = Number(totalRow?.count ?? 0);
 
-      const rows = db
+      const rows = await db
         .select()
         .from(webhookDeliveries)
         .where(whereClause)
@@ -110,14 +110,14 @@ export async function GET(req: Request) {
             ? emailLogs.template
             : emailLogs.createdAt;
 
-      const totalRow = db
+      const totalRow = await db
         .select({ count: sql<number>`count(*)` })
         .from(emailLogs)
         .where(whereClause)
         .get();
       const total = Number(totalRow?.count ?? 0);
 
-      const rows = db
+      const rows = await db
         .select()
         .from(emailLogs)
         .where(whereClause)
@@ -158,14 +158,14 @@ export async function GET(req: Request) {
     const whereClause = conds.length ? and(...conds) : undefined;
     const sortCol = sortBy === 'primary' ? auditLogs.action : auditLogs.createdAt;
 
-    const totalRow = db
+    const totalRow = await db
       .select({ count: sql<number>`count(*)` })
       .from(auditLogs)
       .where(whereClause)
       .get();
     const total = Number(totalRow?.count ?? 0);
 
-    const rows = db
+    const rows = await db
       .select()
       .from(auditLogs)
       .where(whereClause)

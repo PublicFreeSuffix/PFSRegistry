@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export async function POST() {
   try {
     await requireAdmin();
-    const webhookId = getSetting('pfs.webhookId').trim();
+    const webhookId = (await getSetting('pfs.webhookId')).trim();
     if (!webhookId) {
       throw new ApiError(
         'No provisioned upstream webhook ID found. Use one-click Register Webhook first.',
@@ -21,7 +21,7 @@ export async function POST() {
       );
     }
 
-    const driver = getRegistryDriver();
+    const driver = await getRegistryDriver();
     const result = await driver.testWebhook(webhookId);
     return NextResponse.json({
       ok: true,

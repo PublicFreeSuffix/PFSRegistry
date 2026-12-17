@@ -1,8 +1,7 @@
-import Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as schema from '@/db/schema';
-import { resetDbForTests, runMigrations, setTestDb } from '@/db';
+import { resetDbForTests, type AppDb } from '@/db';
+import { setupTestD1Db } from './helpers/d1-test-db';
 import { MockRegistryDriver, setTestRegistryDriver } from '@/core/drivers/registry';
 import { setTestMailDriver } from '@/core/drivers/mail';
 import {
@@ -19,15 +18,11 @@ import { runInitialSetup } from '@/services/setup';
 import { registerUserDomain } from '@/services/domains';
 
 describe('GitHub Developer Verification (Age Gate + Strict 1:1 Binding)', () => {
-  let db: ReturnType<typeof drizzle<typeof schema>>;
+  let db: AppDb;
   let mockDriver: MockRegistryDriver;
 
   beforeEach(async () => {
-    const sqlite = new Database(':memory:');
-    sqlite.pragma('foreign_keys = ON');
-    db = drizzle(sqlite, { schema });
-    setTestDb(sqlite, db);
-    runMigrations(db);
+    db = setupTestD1Db().db;
 
     mockDriver = new MockRegistryDriver();
     setTestRegistryDriver(mockDriver);
@@ -69,7 +64,7 @@ describe('GitHub Developer Verification (Age Gate + Strict 1:1 Binding)', () => 
       ]
     });
 
-    setSettings({
+    await setSettings({
       'auth.requireGithubVerify': true,
       'auth.githubMinAgeMonths': 6
     });
@@ -141,9 +136,9 @@ describe('GitHub Developer Verification (Age Gate + Strict 1:1 Binding)', () => 
       }
     });
     expect(g1.needsGithubVerification).toBe(true);
-    expect(isUserGithubVerificationSatisfied(g1.user)).toBe(false);
+    expect(await isUserGithubVerificationSatisfied(g1.user)).toBe(false);
 
-    const suffix = db.select().from(schema.suffixes).get()!;
+    const suffix = (await db.select().from(schema.suffixes).get())!;
     await expect(
       registerUserDomain({
         user: g1.user,
@@ -165,7 +160,7 @@ describe('GitHub Developer Verification (Age Gate + Strict 1:1 Binding)', () => 
     ).rejects.toMatchObject({ code: 'github_verification_required' });
 
     // User 1 completes supplementary GitHub verification
-    const verifiedU1 = linkAndVerifyGithubForUser({
+    const verifiedU1 = await linkAndVerifyGithubForUser({
       userId: g1.user.id,
       profile: {
         provider: 'github',
@@ -177,7 +172,7 @@ describe('GitHub Developer Verification (Age Gate + Strict 1:1 Binding)', () => 
         createdAt: oldDate
       }
     });
-    expect(isUserGithubVerificationSatisfied(verifiedU1)).toBe(true);
+    expect(await isUserGithubVerificationSatisfied(verifiedU1)).toBe(true);
     expect(verifiedU1.githubAccountId).toBe('gh-unique-999');
 
     // User 2 signs in via Google and attempts to reuse the SAME GitHub account -> REJECTED (1:1)
@@ -192,7 +187,7 @@ describe('GitHub Developer Verification (Age Gate + Strict 1:1 Binding)', () => 
       }
     });
 
-    expect(() =>
+    await expect(
       linkAndVerifyGithubForUser({
         userId: g2.user.id,
         profile: {
@@ -205,10 +200,10 @@ describe('GitHub Developer Verification (Age Gate + Strict 1:1 Binding)', () => 
           createdAt: oldDate
         }
       })
-    ).toThrow(OAuthSignInError);
+    ).rejects.toThrow(OAuthSignInError);
 
     try {
-      linkAndVerifyGithubForUser({
+      await linkAndVerifyGithubForUser({
         userId: g2.user.id,
         profile: {
           provider: 'github',

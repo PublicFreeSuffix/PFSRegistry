@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   try {
     const user = await requireUser(req);
-    const contacts = listUserContacts(user.id);
+    const contacts = await listUserContacts(user.id);
     return NextResponse.json({
       contacts: contacts.map((c) => ({
         id: c.id,

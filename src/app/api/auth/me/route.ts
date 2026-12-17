@@ -6,14 +6,14 @@ import { countUserActiveDomains } from '@/services/domains';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const site = getPublicSiteConfig();
+  const site = await getPublicSiteConfig();
   const user = await getCurrentSessionUser();
 
   if (!user) {
     return NextResponse.json({ user: null, site });
   }
 
-  const usedDomains = countUserActiveDomains(user.id);
+  const usedDomains = await countUserActiveDomains(user.id);
 
   return NextResponse.json({
     user: {

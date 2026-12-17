@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     await requireAdmin();
-    return NextResponse.json({ suffixes: listAllSuffixesWithCounts() });
+    return NextResponse.json({ suffixes: await listAllSuffixesWithCounts() });
   } catch (err) {
     return handleApiError(err);
   }
@@ -27,11 +27,11 @@ export async function POST(req: Request) {
       return NextResponse.json({
         ok: true,
         ...summary,
-        suffixes: listAllSuffixesWithCounts()
+        suffixes: await listAllSuffixesWithCounts()
       });
     }
     const parsed = adminSuffixUpsertSchema.parse(raw);
-    const created = upsertSuffix(parsed);
+    const created = await upsertSuffix(parsed);
     return NextResponse.json({ suffix: created }, { status: 201 });
   } catch (err) {
     return handleApiError(err);

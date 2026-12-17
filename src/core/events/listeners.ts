@@ -17,17 +17,18 @@ const globalForListeners = globalThis as unknown as {
   __pfsEventListenersRegistered?: boolean;
 };
 
-export function recordAuditLog(params: {
+export async function recordAuditLog(params: {
   actorUserId?: string | null;
   action: string;
   targetType?: string | null;
   targetId?: string | null;
   ipAddress?: string | null;
   metadata?: Record<string, unknown>;
-}): void {
+}): Promise<void> {
   try {
     const db = getDb();
-    db.insert(auditLogs)
+    await db
+      .insert(auditLogs)
       .values({
         id: crypto.randomUUID(),
         actorUserId: params.actorUserId ?? null,
@@ -49,7 +50,7 @@ export function ensureEventListenersRegistered(): void {
   globalForListeners.__pfsEventListenersRegistered = true;
 
   eventBus.on('user.registered', async (ev) => {
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: ev.userId,
       action: 'user.registered',
       targetType: 'user',
@@ -58,31 +59,33 @@ export function ensureEventListenersRegistered(): void {
       metadata: { provider: ev.provider, quota: ev.quota }
     });
     if (ev.provider !== 'setup') {
-      const tpl = buildWelcomeEmail({ name: ev.name, quota: ev.quota });
+      const tpl = await buildWelcomeEmail({ name: ev.name, quota: ev.quota });
       await sendMail({ to: ev.email, template: 'welcome', ...tpl });
     }
   });
 
   eventBus.on('referral.completed', async (ev) => {
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: ev.inviteeId,
       action: 'referral.completed',
       targetType: 'user',
       targetId: ev.inviterId,
       metadata: { rewardQuota: ev.rewardQuota }
     });
-    const inviterTpl = buildReferralRewardEmail({
-      name: ev.inviterName,
-      rewardQuota: ev.rewardQuota,
-      newTotalQuota: ev.inviterNewQuota,
-      role: 'inviter'
-    });
-    const inviteeTpl = buildReferralRewardEmail({
-      name: ev.inviteeName,
-      rewardQuota: ev.rewardQuota,
-      newTotalQuota: ev.inviteeNewQuota,
-      role: 'invitee'
-    });
+    const [inviterTpl, inviteeTpl] = await Promise.all([
+      buildReferralRewardEmail({
+        name: ev.inviterName,
+        rewardQuota: ev.rewardQuota,
+        newTotalQuota: ev.inviterNewQuota,
+        role: 'inviter'
+      }),
+      buildReferralRewardEmail({
+        name: ev.inviteeName,
+        rewardQuota: ev.rewardQuota,
+        newTotalQuota: ev.inviteeNewQuota,
+        role: 'invitee'
+      })
+    ]);
     await Promise.all([
       sendMail({ to: ev.inviterEmail, template: 'referral_reward_inviter', ...inviterTpl }),
       sendMail({ to: ev.inviteeEmail, template: 'referral_reward_invitee', ...inviteeTpl })
@@ -90,7 +93,7 @@ export function ensureEventListenersRegistered(): void {
   });
 
   eventBus.on('domain.registered', async (ev) => {
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: ev.userId,
       action: 'domain.registered',
       targetType: 'domain',
@@ -98,7 +101,7 @@ export function ensureEventListenersRegistered(): void {
       ipAddress: ev.ipAddress,
       metadata: { fqdn: ev.fqdn, years: ev.years }
     });
-    const tpl = buildDomainRegisteredEmail({
+    const tpl = await buildDomainRegisteredEmail({
       name: ev.userName,
       fqdn: ev.fqdn,
       years: ev.years,
@@ -109,7 +112,7 @@ export function ensureEventListenersRegistered(): void {
   });
 
   eventBus.on('domain.renewed', async (ev) => {
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: ev.userId,
       action: 'domain.renewed',
       targetType: 'domain',
@@ -117,7 +120,7 @@ export function ensureEventListenersRegistered(): void {
       ipAddress: ev.ipAddress,
       metadata: { fqdn: ev.fqdn, months: ev.months, newExpiresAt: ev.newExpiresAt }
     });
-    const tpl = buildDomainRenewedEmail({
+    const tpl = await buildDomainRenewedEmail({
       name: ev.userName,
       fqdn: ev.fqdn,
       months: ev.months,
@@ -127,7 +130,7 @@ export function ensureEventListenersRegistered(): void {
   });
 
   eventBus.on('domain.ns_updated', async (ev) => {
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: ev.userId,
       action: 'domain.ns_updated',
       targetType: 'domain',
@@ -135,7 +138,7 @@ export function ensureEventListenersRegistered(): void {
       ipAddress: ev.ipAddress,
       metadata: { fqdn: ev.fqdn, nameservers: ev.nameservers }
     });
-    const tpl = buildDomainUpdatedEmail({
+    const tpl = await buildDomainUpdatedEmail({
       name: ev.userName,
       fqdn: ev.fqdn,
       changeType: 'nameservers',
@@ -145,7 +148,7 @@ export function ensureEventListenersRegistered(): void {
   });
 
   eventBus.on('domain.whois_updated', async (ev) => {
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: ev.userId,
       action: 'domain.whois_updated',
       targetType: 'domain',
@@ -153,7 +156,7 @@ export function ensureEventListenersRegistered(): void {
       ipAddress: ev.ipAddress,
       metadata: { fqdn: ev.fqdn, handle: ev.handle }
     });
-    const tpl = buildDomainUpdatedEmail({
+    const tpl = await buildDomainUpdatedEmail({
       name: ev.userName,
       fqdn: ev.fqdn,
       changeType: 'whois',
@@ -163,7 +166,7 @@ export function ensureEventListenersRegistered(): void {
   });
 
   eventBus.on('domain.suspended', async (ev) => {
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: ev.actorUserId,
       action: 'domain.suspended',
       targetType: 'domain',
@@ -171,7 +174,7 @@ export function ensureEventListenersRegistered(): void {
       ipAddress: ev.ipAddress,
       metadata: { fqdn: ev.fqdn, reason: ev.reason }
     });
-    const tpl = buildDomainSuspendedEmail({
+    const tpl = await buildDomainSuspendedEmail({
       name: ev.userName,
       fqdn: ev.fqdn,
       reason: ev.reason
@@ -180,7 +183,7 @@ export function ensureEventListenersRegistered(): void {
   });
 
   eventBus.on('user.banned', async (ev) => {
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: ev.actorUserId,
       action: 'user.banned',
       targetType: 'user',
@@ -188,7 +191,7 @@ export function ensureEventListenersRegistered(): void {
       ipAddress: ev.ipAddress,
       metadata: { reason: ev.reason, suspendedDomainsCount: ev.suspendedDomainsCount }
     });
-    const tpl = buildAccountBannedEmail({
+    const tpl = await buildAccountBannedEmail({
       name: ev.userName,
       reason: ev.reason,
       suspendedDomainsCount: ev.suspendedDomainsCount
@@ -196,8 +199,8 @@ export function ensureEventListenersRegistered(): void {
     await sendMail({ to: ev.userEmail, template: 'account_banned', ...tpl });
   });
 
-  eventBus.on('user.unbanned', (ev) => {
-    recordAuditLog({
+  eventBus.on('user.unbanned', async (ev) => {
+    await recordAuditLog({
       actorUserId: ev.actorUserId,
       action: 'user.unbanned',
       targetType: 'user',

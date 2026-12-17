@@ -7,28 +7,28 @@ import { eventBus } from '@/core/events/bus';
 import { ensureEventListenersRegistered } from '@/core/events/listeners';
 import { activateDomainInternal, suspendDomainInternal } from './domains';
 
-export function listUsersForAdmin(query?: string) {
+export async function listUsersForAdmin(query?: string) {
   const db = getDb();
-  const allUsers = db.select().from(users).orderBy(desc(users.createdAt)).all();
-
-  const domainCounts = db
-    .select({
-      userId: domains.userId,
-      count: sql<number>`count(*)`
-    })
-    .from(domains)
-    .where(ne(domains.status, 'released'))
-    .groupBy(domains.userId)
-    .all();
-
-  const referralCounts = db
-    .select({
-      inviterId: referrals.inviterId,
-      count: sql<number>`count(*)`
-    })
-    .from(referrals)
-    .groupBy(referrals.inviterId)
-    .all();
+  const [allUsers, domainCounts, referralCounts] = await Promise.all([
+    db.select().from(users).orderBy(desc(users.createdAt)).all(),
+    db
+      .select({
+        userId: domains.userId,
+        count: sql<number>`count(*)`
+      })
+      .from(domains)
+      .where(ne(domains.status, 'released'))
+      .groupBy(domains.userId)
+      .all(),
+    db
+      .select({
+        inviterId: referrals.inviterId,
+        count: sql<number>`count(*)`
+      })
+      .from(referrals)
+      .groupBy(referrals.inviterId)
+      .all()
+  ]);
 
   const domainMap = new Map(domainCounts.map((d) => [d.userId, Number(d.count)]));
   const referralMap = new Map(referralCounts.map((r) => [r.inviterId, Number(r.count)]));
@@ -66,9 +66,6 @@ export function listUsersForAdmin(query?: string) {
   }));
 }
 
-/**
- * Bans a user, revokes all active sessions, and cascades suspension to all their active domains.
- */
 export async function banUserCascade(params: {
   actorUserId: string;
   targetUserId: string;
@@ -82,13 +79,14 @@ export async function banUserCascade(params: {
     throw new ApiError('You cannot ban your own account', 400, 'cannot_ban_self');
   }
 
-  const target = db.select().from(users).where(eq(users.id, params.targetUserId)).get();
+  const target = await db.select().from(users).where(eq(users.id, params.targetUserId)).get();
   if (!target) {
     throw new ApiError('User not found', 404, 'user_not_found');
   }
 
   const now = new Date();
-  db.update(users)
+  await db
+    .update(users)
     .set({
       bannedAt: now,
       banReason: params.reason || 'Banned by administrator',
@@ -97,11 +95,9 @@ export async function banUserCascade(params: {
     .where(eq(users.id, target.id))
     .run();
 
-  // Immediately revoke all sessions so user cannot continue using the panel
-  revokeAllUserSessions(target.id);
+  await revokeAllUserSessions(target.id);
 
-  // Cascade suspension to all active domains owned by this user
-  const activeDomains = db
+  const activeDomains = await db
     .select()
     .from(domains)
     .where(and(eq(domains.userId, target.id), eq(domains.status, 'active')))
@@ -142,12 +138,13 @@ export async function unbanUser(params: {
 }) {
   ensureEventListenersRegistered();
   const db = getDb();
-  const target = db.select().from(users).where(eq(users.id, params.targetUserId)).get();
+  const target = await db.select().from(users).where(eq(users.id, params.targetUserId)).get();
   if (!target) {
     throw new ApiError('User not found', 404, 'user_not_found');
   }
 
-  db.update(users)
+  await db
+    .update(users)
     .set({
       bannedAt: null,
       banReason: null,
@@ -158,7 +155,7 @@ export async function unbanUser(params: {
 
   let restoredDomainsCount = 0;
   if (params.restoreDomains !== false) {
-    const banSuspended = db
+    const banSuspended = await db
       .select()
       .from(domains)
       .where(
@@ -185,9 +182,9 @@ export async function unbanUser(params: {
   return { banned: false, restoredDomainsCount };
 }
 
-export function getUserReferralOverview(userId: string) {
+export async function getUserReferralOverview(userId: string) {
   const db = getDb();
-  const rows = db
+  const rows = await db
     .select({
       id: referrals.id,
       inviterReward: referrals.inviterReward,
@@ -201,7 +198,6 @@ export function getUserReferralOverview(userId: string) {
     .all();
 
   const totalEarned = rows.reduce((sum, r) => sum + r.inviterReward, 0);
-
   return {
     totalInvites: rows.length,
     totalEarned,

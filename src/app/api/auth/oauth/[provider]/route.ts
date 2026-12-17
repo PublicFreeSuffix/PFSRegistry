@@ -22,7 +22,7 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
   }
 
   const { provider: rawProvider } = await context.params;
-  const provider = resolveOAuthProviderBySlug(rawProvider);
+  const provider = await resolveOAuthProviderBySlug(rawProvider);
   if (!provider) {
     return NextResponse.redirect(new URL('/auth/signin?error=provider_not_configured', origin));
   }

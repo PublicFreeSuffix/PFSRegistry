@@ -9,15 +9,12 @@ const patchSuffixSchema = z.object({
   sortOrder: z.coerce.number().int().min(0).max(100000).optional()
 });
 
-export async function PATCH(
-  req: Request,
-  context: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
     await requireAdmin();
     const { id } = await context.params;
     const body = patchSuffixSchema.parse(await req.json());
-    const updated = updateSuffixById(id, body);
+    const updated = await updateSuffixById(id, body);
     return NextResponse.json({ suffix: updated });
   } catch (err) {
     return handleApiError(err);

@@ -33,7 +33,7 @@ export async function GET() {
   try {
     await requireAdmin();
     return NextResponse.json({
-      providers: listOAuthProvidersForAdmin(),
+      providers: await listOAuthProvidersForAdmin(),
       presets: OAUTH_PROVIDER_PRESETS
     });
   } catch (err) {
@@ -74,7 +74,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const created = createOAuthProvider({
+    const created = await createOAuthProvider({
       ...parsed,
       issuerUrl,
       authorizationUrl,
@@ -84,7 +84,7 @@ export async function POST(req: Request) {
       usePkce
     });
 
-    recordAuditLog({
+    await recordAuditLog({
       actorUserId: admin.id,
       action: 'admin.oauth_provider_created',
       targetType: 'oauth_provider',

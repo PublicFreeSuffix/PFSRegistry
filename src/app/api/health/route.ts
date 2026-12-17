@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const db = getDb();
-    db.get(sql`SELECT 1 AS ok`);
+    await db.get(sql`SELECT 1 AS ok`);
     return NextResponse.json(
       {
         status: 'ok',

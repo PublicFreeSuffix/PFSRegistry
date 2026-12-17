@@ -19,7 +19,7 @@ const selfTestSchema = z.object({
  */
 export async function POST(req: Request) {
   try {
-    const completed = isSetupCompleted();
+    const completed = await isSetupCompleted();
     if (completed) {
       await requireAdmin();
     }
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     const body = selfTestSchema.parse(raw && typeof raw === 'object' ? raw : {});
     const secret =
       body.secret?.trim() ||
-      getSetting('pfs.webhookSecret') ||
+      (await getSetting('pfs.webhookSecret')) ||
       process.env.PFS_WEBHOOK_SECRET ||
       '';
 

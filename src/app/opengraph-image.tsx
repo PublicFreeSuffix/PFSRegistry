@@ -10,7 +10,7 @@ export const contentType = 'image/png';
 export default async function OpenGraphImage() {
   let brandName = 'PFS Registry';
   try {
-    brandName = getPublicSiteConfig().brandName;
+    brandName = (await getPublicSiteConfig()).brandName;
   } catch {
     // fallback
   }

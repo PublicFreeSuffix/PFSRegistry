@@ -63,13 +63,19 @@ function renderEmailLayout(opts: LayoutOptions): string {
 
   const footerLinks: string[] = [];
   if (opts.links?.homepage) {
-    footerLinks.push(`<a href="${escapeHtml(opts.links.homepage)}" style="color:#71717a;text-decoration:underline;">Website</a>`);
+    footerLinks.push(
+      `<a href="${escapeHtml(opts.links.homepage)}" style="color:#71717a;text-decoration:underline;">Website</a>`
+    );
   }
   if (opts.links?.forum) {
-    footerLinks.push(`<a href="${escapeHtml(opts.links.forum)}" style="color:#71717a;text-decoration:underline;">Help Forum</a>`);
+    footerLinks.push(
+      `<a href="${escapeHtml(opts.links.forum)}" style="color:#71717a;text-decoration:underline;">Help Forum</a>`
+    );
   }
   if (opts.links?.telegram) {
-    footerLinks.push(`<a href="${escapeHtml(opts.links.telegram)}" style="color:#71717a;text-decoration:underline;">Telegram</a>`);
+    footerLinks.push(
+      `<a href="${escapeHtml(opts.links.telegram)}" style="color:#71717a;text-decoration:underline;">Telegram</a>`
+    );
   }
 
   return `<!doctype html>
@@ -101,8 +107,8 @@ function renderEmailLayout(opts: LayoutOptions): string {
 </html>`;
 }
 
-function getBaseSiteMeta() {
-  const site = getPublicSiteConfig();
+async function getBaseSiteMeta() {
+  const site = await getPublicSiteConfig();
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || site.homepageUrl || '').replace(/\/+$/, '');
   return {
     brandName: site.brandName,
@@ -116,11 +122,11 @@ function getBaseSiteMeta() {
   };
 }
 
-export function buildWelcomeEmail(params: {
+export async function buildWelcomeEmail(params: {
   name: string;
   quota: number;
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = `Welcome to ${meta.brandName}`;
   const intro = `Hi ${params.name}, your account is ready. You can now search and register free domain names immediately.`;
   return {
@@ -139,14 +145,14 @@ export function buildWelcomeEmail(params: {
   };
 }
 
-export function buildDomainRegisteredEmail(params: {
+export async function buildDomainRegisteredEmail(params: {
   name: string;
   fqdn: string;
   years: number;
   expiresAt: string;
   nameservers: string[];
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = `Domain Registered: ${params.fqdn}`;
   const intro = `Hi ${params.name}, your domain name has been registered and delegation is being synced.`;
   return {
@@ -172,13 +178,13 @@ export function buildDomainRegisteredEmail(params: {
   };
 }
 
-export function buildDomainRenewedEmail(params: {
+export async function buildDomainRenewedEmail(params: {
   name: string;
   fqdn: string;
   months: number;
   newExpiresAt: string;
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = `Domain Renewed: ${params.fqdn}`;
   const intro = `Hi ${params.name}, your domain has been extended by ${params.months} months.`;
   return {
@@ -201,14 +207,15 @@ export function buildDomainRenewedEmail(params: {
   };
 }
 
-export function buildDomainUpdatedEmail(params: {
+export async function buildDomainUpdatedEmail(params: {
   name: string;
   fqdn: string;
   changeType: 'nameservers' | 'whois';
   summary: string;
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
-  const label = params.changeType === 'nameservers' ? 'Nameservers Updated' : 'WHOIS Holder Updated';
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
+  const label =
+    params.changeType === 'nameservers' ? 'Nameservers Updated' : 'WHOIS Holder Updated';
   const title = `${label}: ${params.fqdn}`;
   const intro = `Hi ${params.name}, your domain configuration has been updated.`;
   return {
@@ -230,13 +237,13 @@ export function buildDomainUpdatedEmail(params: {
   };
 }
 
-export function buildReferralRewardEmail(params: {
+export async function buildReferralRewardEmail(params: {
   name: string;
   rewardQuota: number;
   newTotalQuota: number;
   role: 'inviter' | 'invitee';
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = `You earned +${params.rewardQuota} domain quota!`;
   const intro =
     params.role === 'inviter'
@@ -261,12 +268,12 @@ export function buildReferralRewardEmail(params: {
   };
 }
 
-export function buildDomainSuspendedEmail(params: {
+export async function buildDomainSuspendedEmail(params: {
   name: string;
   fqdn: string;
   reason?: string;
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = `Domain Suspended: ${params.fqdn}`;
   const intro = `Hi ${params.name}, your domain has been suspended by an administrator.`;
   return {
@@ -281,18 +288,19 @@ export function buildDomainSuspendedEmail(params: {
         { label: 'Domain', value: params.fqdn, mono: true },
         { label: 'Reason', value: params.reason || 'Policy enforcement / administrative action' }
       ],
-      footerNote: 'If you believe this was in error, please contact support via our forum or Telegram group.'
+      footerNote:
+        'If you believe this was in error, please contact support via our forum or Telegram group.'
     }),
     text: `${title}\n\n${intro}\nReason: ${params.reason || 'Administrative action'}`
   };
 }
 
-export function buildAccountBannedEmail(params: {
+export async function buildAccountBannedEmail(params: {
   name: string;
   reason?: string;
   suspendedDomainsCount: number;
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = 'Account Suspended';
   const intro = `Hi ${params.name}, your account on ${meta.brandName} has been suspended. Sign-in access has been revoked and associated active domains have been paused.`;
   return {
@@ -312,11 +320,11 @@ export function buildAccountBannedEmail(params: {
   };
 }
 
-export function buildDomainActivatedEmail(params: {
+export async function buildDomainActivatedEmail(params: {
   name: string;
   fqdn: string;
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = `Domain Reactivated: ${params.fqdn}`;
   const intro = `Hi ${params.name}, your domain has been reactivated and DNS delegation is being restored.`;
   return {
@@ -335,12 +343,12 @@ export function buildDomainActivatedEmail(params: {
   };
 }
 
-export function buildDomainExpiredEmail(params: {
+export async function buildDomainExpiredEmail(params: {
   name: string;
   fqdn: string;
   expiresAt?: string;
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = `Domain Expired: ${params.fqdn}`;
   const intro = `Hi ${params.name}, your domain has expired and DNS delegation has been paused. Please renew it during the grace period to restore service.`;
   return {
@@ -362,11 +370,11 @@ export function buildDomainExpiredEmail(params: {
   };
 }
 
-export function buildDomainReleasedEmail(params: {
+export async function buildDomainReleasedEmail(params: {
   name: string;
   fqdn: string;
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = `Domain Released: ${params.fqdn}`;
   const intro = `Hi ${params.name}, this domain has been released from your account and your registration quota has been freed.`;
   return {
@@ -385,13 +393,13 @@ export function buildDomainReleasedEmail(params: {
   };
 }
 
-export function buildDomainExpiringReminderEmail(params: {
+export async function buildDomainExpiringReminderEmail(params: {
   name: string;
   fqdn: string;
   daysRemaining: number;
   expiresAt: string;
-}): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = `Domain Expiring Soon (${params.daysRemaining}d): ${params.fqdn}`;
   const intro = `Hi ${params.name}, your domain will expire in ${params.daysRemaining} day(s). You can renew it for free (+12 months) right now from your control panel.`;
   return {
@@ -413,8 +421,8 @@ export function buildDomainExpiringReminderEmail(params: {
   };
 }
 
-export function buildTestEmail(): EmailTemplateOutput {
-  const meta = getBaseSiteMeta();
+export async function buildTestEmail(): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
   const title = 'SMTP Configuration Verified';
   const intro = `This is a test email sent from ${meta.brandName}. Your SMTP settings are working reliably.`;
   return {

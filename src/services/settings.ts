@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm';
-import { getDb } from '@/db';
+import { getDb, getRuntimeEnv } from '@/db';
 import { oauthProviders, settings, users } from '@/db/schema';
 import { decryptSecret, encryptSecret, maskSecret } from '@/core/crypto/secrets';
 import type { PublicOAuthProviderItem } from '@/services/oauth-providers';
@@ -38,8 +38,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   'auth.requireGithubVerify': 'false',
   'auth.githubMinAgeMonths': '0',
   'smtp.host': '',
-  'smtp.port': '587',
-  'smtp.secure': 'false',
+  'smtp.port': '443',
+  'smtp.secure': 'true',
   'smtp.user': '',
   'smtp.pass': '',
   'smtp.fromEmail': '',
@@ -47,9 +47,27 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   'domains.suspendedNameservers': ''
 };
 
-export function getSetting(key: string): string {
+export async function getAllSettingsMap(): Promise<Map<string, string>> {
   const db = getDb();
-  const row = db.select().from(settings).where(eq(settings.key, key)).get();
+  const rows = await db.select().from(settings).all();
+  const map = new Map<string, string>(Object.entries(DEFAULT_SETTINGS));
+  for (const row of rows) {
+    if (row.encrypted) {
+      try {
+        map.set(row.key, decryptSecret(row.value));
+      } catch {
+        map.set(row.key, '');
+      }
+    } else {
+      map.set(row.key, row.value);
+    }
+  }
+  return map;
+}
+
+export async function getSetting(key: string): Promise<string> {
+  const db = getDb();
+  const row = await db.select().from(settings).where(eq(settings.key, key)).get();
   if (!row) {
     return DEFAULT_SETTINGS[key] ?? '';
   }
@@ -63,57 +81,51 @@ export function getSetting(key: string): string {
   return row.value;
 }
 
-export function getSettingBool(key: string): boolean {
-  return getSetting(key) === 'true';
+export async function getSettingBool(key: string): Promise<boolean> {
+  return (await getSetting(key)) === 'true';
 }
 
-export function getSettingInt(key: string, fallback = 0): number {
-  const n = Number.parseInt(getSetting(key), 10);
-  return Number.isFinite(n) ? n : fallback;
+export async function getSettingInt(key: string, fallback = 0): Promise<number> {
+  const parsed = Number.parseInt(await getSetting(key), 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-export function setSetting(key: string, rawValue: string): void {
+export async function setSetting(key: string, rawValue: string | number | boolean): Promise<void> {
   const db = getDb();
-  const encrypted = ENCRYPTED_SETTING_KEYS.has(key);
-  const value = encrypted && rawValue ? encryptSecret(rawValue) : rawValue;
+  const stringValue = String(rawValue);
+  const shouldEncrypt = ENCRYPTED_SETTING_KEYS.has(key) && stringValue.length > 0;
+  const storedValue = shouldEncrypt ? encryptSecret(stringValue) : stringValue;
   const now = new Date();
-  db.insert(settings)
-    .values({ key, value, encrypted, updatedAt: now })
+
+  await db
+    .insert(settings)
+    .values({
+      key,
+      value: storedValue,
+      encrypted: shouldEncrypt,
+      updatedAt: now
+    })
     .onConflictDoUpdate({
       target: settings.key,
-      set: { value, encrypted, updatedAt: now }
+      set: {
+        value: storedValue,
+        encrypted: shouldEncrypt,
+        updatedAt: now
+      }
     })
     .run();
 }
 
-export function setSettings(entries: Record<string, string | number | boolean | undefined>): void {
-  for (const [key, val] of Object.entries(entries)) {
-    if (val === undefined) continue;
-    setSetting(key, String(val));
-  }
-}
-
-export function setSettingsInTx(
-  tx: Pick<ReturnType<typeof getDb>, 'insert'>,
+export async function setSettings(
   entries: Record<string, string | number | boolean | undefined>
-): void {
-  const now = new Date();
-  for (const [key, val] of Object.entries(entries)) {
-    if (val === undefined) continue;
-    const rawValue = String(val);
-    const encrypted = ENCRYPTED_SETTING_KEYS.has(key);
-    const value = encrypted && rawValue ? encryptSecret(rawValue) : rawValue;
-    tx.insert(settings)
-      .values({ key, value, encrypted, updatedAt: now })
-      .onConflictDoUpdate({
-        target: settings.key,
-        set: { value, encrypted, updatedAt: now }
-      })
-      .run();
+): Promise<void> {
+  for (const [key, value] of Object.entries(entries)) {
+    if (value === undefined) continue;
+    await setSetting(key, value);
   }
 }
 
-export function isSetupCompleted(): boolean {
+export async function isSetupCompleted(): Promise<boolean> {
   return getSettingBool('app.setupCompleted');
 }
 
@@ -140,10 +152,10 @@ export interface PublicSiteConfig {
   githubMinAgeMonths: number;
 }
 
-export function getPrimaryAdminEmail(): string {
+export async function getPrimaryAdminEmail(): Promise<string> {
   try {
     const db = getDb();
-    const admin = db
+    const admin = await db
       .select({ email: users.email })
       .from(users)
       .where(eq(users.role, 'admin'))
@@ -156,34 +168,37 @@ export function getPrimaryAdminEmail(): string {
   }
 }
 
-/**
- * Resolves the authoritative administrator contact email used for abuse reports,
- * contact pages, legal/DMCA notices, and Reply-To headers.
- * Priority: explicit `brand.contactEmail` -> primary admin account email -> `smtp.fromEmail` -> `SUPPORT_EMAIL`.
- */
-export function getResolvedContactEmail(): string {
-  return (
-    getSetting('brand.contactEmail').trim() ||
-    getPrimaryAdminEmail() ||
-    getSetting('smtp.fromEmail').trim() ||
-    process.env.SUPPORT_EMAIL?.trim() ||
-    ''
-  );
+export async function getResolvedContactEmail(map?: Map<string, string>): Promise<string> {
+  const brandEmail = map
+    ? (map.get('brand.contactEmail') ?? '')
+    : await getSetting('brand.contactEmail');
+  if (brandEmail.trim()) return brandEmail.trim();
+  const adminEmail = await getPrimaryAdminEmail();
+  if (adminEmail) return adminEmail;
+  const smtpFrom = map ? (map.get('smtp.fromEmail') ?? '') : await getSetting('smtp.fromEmail');
+  if (smtpFrom.trim()) return smtpFrom.trim();
+  return getRuntimeEnv('SUPPORT_EMAIL')?.trim() || '';
 }
 
-export function getPublicSiteConfig(): PublicSiteConfig {
-  const githubId = getSetting('oauth.github.clientId') || process.env.GITHUB_CLIENT_ID || '';
+function intFrom(map: Map<string, string>, key: string, fallback: number): number {
+  const parsed = Number.parseInt(map.get(key) ?? '', 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
+  const map = await getAllSettingsMap();
+  const githubId = map.get('oauth.github.clientId') || getRuntimeEnv('GITHUB_CLIENT_ID') || '';
   const githubSecret =
-    getSetting('oauth.github.clientSecret') || process.env.GITHUB_CLIENT_SECRET || '';
-  const googleId = getSetting('oauth.google.clientId') || process.env.GOOGLE_CLIENT_ID || '';
+    map.get('oauth.github.clientSecret') || getRuntimeEnv('GITHUB_CLIENT_SECRET') || '';
+  const googleId = map.get('oauth.google.clientId') || getRuntimeEnv('GOOGLE_CLIENT_ID') || '';
   const googleSecret =
-    getSetting('oauth.google.clientSecret') || process.env.GOOGLE_CLIENT_SECRET || '';
+    map.get('oauth.google.clientSecret') || getRuntimeEnv('GOOGLE_CLIENT_SECRET') || '';
 
   const oauthProviderList: PublicOAuthProviderItem[] = [];
   const seenSlugs = new Set<string>();
   try {
     const db = getDb();
-    const rows = db
+    const rows = await db
       .select()
       .from(oauthProviders)
       .orderBy(asc(oauthProviders.sortOrder), asc(oauthProviders.createdAt))
@@ -212,81 +227,73 @@ export function getPublicSiteConfig(): PublicSiteConfig {
   const hasGithub = oauthProviderList.some((p) => p.kind === 'github' || p.slug === 'github');
   const hasGoogle = oauthProviderList.some((p) => p.kind === 'google' || p.slug === 'google');
 
-  const contactEmail = getResolvedContactEmail();
+  const contactEmail = await getResolvedContactEmail(map);
 
   return {
-    setupCompleted: isSetupCompleted(),
-    brandName: getSetting('brand.name') || 'PFS Registry',
-    copyrightName: getSetting('brand.copyright') || '© PFS Registry',
+    setupCompleted: map.get('app.setupCompleted') === 'true',
+    brandName: map.get('brand.name') || 'PFS Registry',
+    copyrightName: map.get('brand.copyright') || '© PFS Registry',
     contactEmail,
-    uiTheme: getSetting('brand.theme') || 'vercel',
-    gaId: getSetting('analytics.gaId').trim(),
-    initialUserQuota: getSettingInt('quota.initialPerUser', 2),
-    inviteEnabled: getSettingBool('invite.enabled'),
-    inviteOnlyMode: getSettingBool('invite.onlyMode'),
-    inviteRewardQuota: getSettingInt('invite.rewardQuota', 1),
-    telegramUrl: getSetting('links.telegram'),
-    forumUrl: getSetting('links.forum'),
-    homepageUrl: getSetting('links.homepage'),
+    uiTheme: map.get('brand.theme') || 'vercel',
+    gaId: (map.get('analytics.gaId') || '').trim(),
+    initialUserQuota: intFrom(map, 'quota.initialPerUser', 2),
+    inviteEnabled: map.get('invite.enabled') === 'true',
+    inviteOnlyMode: map.get('invite.onlyMode') === 'true',
+    inviteRewardQuota: intFrom(map, 'invite.rewardQuota', 1),
+    telegramUrl: map.get('links.telegram') || '',
+    forumUrl: map.get('links.forum') || '',
+    homepageUrl: map.get('links.homepage') || '',
     oauthProviders: {
       github: hasGithub,
       google: hasGoogle
     },
     oauthProviderList,
-    requireGithubVerify: getSettingBool('auth.requireGithubVerify'),
-    githubMinAgeMonths: getSettingInt('auth.githubMinAgeMonths', 0)
+    requireGithubVerify: map.get('auth.requireGithubVerify') === 'true',
+    githubMinAgeMonths: intFrom(map, 'auth.githubMinAgeMonths', 0)
   };
 }
 
-export function getAdminSettingsSnapshot() {
-  const pfsToken = getSetting('pfs.apiToken');
-  const pfsWebhookSecret = getSetting('pfs.webhookSecret');
-  const ghSecret = getSetting('oauth.github.clientSecret');
-  const googleSecret = getSetting('oauth.google.clientSecret');
-  const smtpPass = getSetting('smtp.pass');
+export async function getAdminSettingsSnapshot() {
+  const map = await getAllSettingsMap();
+  const pfsToken = map.get('pfs.apiToken') || '';
+  const pfsWebhookSecret = map.get('pfs.webhookSecret') || '';
+  const ghSecret = map.get('oauth.github.clientSecret') || '';
+  const googleSecret = map.get('oauth.google.clientSecret') || '';
+  const smtpPass = map.get('smtp.pass') || '';
 
   return {
-    brandName: getSetting('brand.name'),
-    copyrightName: getSetting('brand.copyright'),
-    contactEmail: getSetting('brand.contactEmail') || getPrimaryAdminEmail(),
-    uiTheme: getSetting('brand.theme') || 'vercel',
-    gaId: getSetting('analytics.gaId'),
-    pfsApiBaseUrl: getSetting('pfs.apiBaseUrl'),
+    brandName: map.get('brand.name') || '',
+    copyrightName: map.get('brand.copyright') || '',
+    contactEmail: map.get('brand.contactEmail') || (await getPrimaryAdminEmail()),
+    uiTheme: map.get('brand.theme') || 'vercel',
+    gaId: map.get('analytics.gaId') || '',
+    pfsApiBaseUrl: map.get('pfs.apiBaseUrl') || '',
     pfsApiTokenMasked: maskSecret(pfsToken),
     pfsApiTokenConfigured: Boolean(pfsToken),
     pfsWebhookSecretMasked: maskSecret(pfsWebhookSecret),
     pfsWebhookSecretConfigured: Boolean(pfsWebhookSecret),
-    pfsWebhookId: getSetting('pfs.webhookId'),
-    pfsWebhookUrl: getSetting('pfs.webhookUrl'),
-    initialUserQuota: getSettingInt('quota.initialPerUser', 2),
-    inviteEnabled: getSettingBool('invite.enabled'),
-    inviteOnlyMode: getSettingBool('invite.onlyMode'),
-    inviteRewardQuota: getSettingInt('invite.rewardQuota', 1),
-    telegramUrl: getSetting('links.telegram'),
-    forumUrl: getSetting('links.forum'),
-    homepageUrl: getSetting('links.homepage'),
-    oauthGithubClientId: getSetting('oauth.github.clientId'),
+    pfsWebhookId: map.get('pfs.webhookId') || '',
+    pfsWebhookUrl: map.get('pfs.webhookUrl') || '',
+    initialUserQuota: intFrom(map, 'quota.initialPerUser', 2),
+    inviteEnabled: map.get('invite.enabled') === 'true',
+    inviteOnlyMode: map.get('invite.onlyMode') === 'true',
+    inviteRewardQuota: intFrom(map, 'invite.rewardQuota', 1),
+    telegramUrl: map.get('links.telegram') || '',
+    forumUrl: map.get('links.forum') || '',
+    homepageUrl: map.get('links.homepage') || '',
+    oauthGithubClientId: map.get('oauth.github.clientId') || '',
     oauthGithubClientSecretMasked: maskSecret(ghSecret),
-    oauthGithubConfigured: Boolean(
-      (getSetting('oauth.github.clientId') || process.env.GITHUB_CLIENT_ID) &&
-      (ghSecret || process.env.GITHUB_CLIENT_SECRET)
-    ),
-    oauthGoogleClientId: getSetting('oauth.google.clientId'),
+    oauthGoogleClientId: map.get('oauth.google.clientId') || '',
     oauthGoogleClientSecretMasked: maskSecret(googleSecret),
-    oauthGoogleConfigured: Boolean(
-      (getSetting('oauth.google.clientId') || process.env.GOOGLE_CLIENT_ID) &&
-      (googleSecret || process.env.GOOGLE_CLIENT_SECRET)
-    ),
-    requireGithubVerify: getSettingBool('auth.requireGithubVerify'),
-    githubMinAgeMonths: getSettingInt('auth.githubMinAgeMonths', 0),
-    smtpHost: getSetting('smtp.host'),
-    smtpPort: getSettingInt('smtp.port', 587),
-    smtpSecure: getSettingBool('smtp.secure'),
-    smtpUser: getSetting('smtp.user'),
+    requireGithubVerify: map.get('auth.requireGithubVerify') === 'true',
+    githubMinAgeMonths: intFrom(map, 'auth.githubMinAgeMonths', 0),
+    smtpHost: map.get('smtp.host') || '',
+    smtpPort: intFrom(map, 'smtp.port', 443),
+    smtpSecure: map.get('smtp.secure') === 'true',
+    smtpUser: map.get('smtp.user') || '',
     smtpPassMasked: maskSecret(smtpPass),
-    smtpPassConfigured: Boolean(smtpPass),
-    smtpFromEmail: getSetting('smtp.fromEmail'),
-    smtpFromName: getSetting('smtp.fromName'),
-    suspendedNameservers: getSetting('domains.suspendedNameservers')
+    smtpFromEmail: map.get('smtp.fromEmail') || '',
+    smtpFromName: map.get('smtp.fromName') || '',
+    suspendedNameservers: map.get('domains.suspendedNameservers') || ''
   };
 }

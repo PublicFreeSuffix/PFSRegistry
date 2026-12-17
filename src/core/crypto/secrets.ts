@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getRuntimeEnv } from '@/db';
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
@@ -7,7 +8,7 @@ const AUTH_TAG_LENGTH = 16;
 let warnedDefaultSecret = false;
 
 function deriveKey(): Buffer {
-  const configured = process.env.APP_SECRET || process.env.SESSION_SECRET;
+  const configured = getRuntimeEnv('APP_SECRET') || getRuntimeEnv('SESSION_SECRET');
   if (!configured && process.env.NODE_ENV === 'production' && !warnedDefaultSecret) {
     warnedDefaultSecret = true;
     console.warn(

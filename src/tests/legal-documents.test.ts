@@ -7,6 +7,8 @@ const SAMPLE_SITE: PublicSiteConfig = {
   brandName: 'Acme FreeNIC',
   copyrightName: '© 2026 Acme FreeNIC',
   contactEmail: 'legal@acme-nic.org',
+  uiTheme: 'vercel',
+  gaId: '',
   initialUserQuota: 2,
   inviteEnabled: true,
   inviteOnlyMode: false,

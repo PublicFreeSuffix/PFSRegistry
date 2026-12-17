@@ -17,8 +17,7 @@ const webhookBodySchema = z.object({
  * Receives signed outbound webhooks from MyBlogs / SEUS Community.
  */
 export async function POST(req: Request) {
-  const secret =
-    getSetting('pfs.webhookSecret') || process.env.PFS_WEBHOOK_SECRET || '';
+  const secret = (await getSetting('pfs.webhookSecret')) || process.env.PFS_WEBHOOK_SECRET || '';
   if (!secret) {
     return NextResponse.json(
       { error: 'Webhook secret is not configured', code: 'webhook_not_configured' },

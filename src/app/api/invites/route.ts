@@ -8,8 +8,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   try {
     const user = await requireUser(req);
-    const site = getPublicSiteConfig();
-    const overview = getUserReferralOverview(user.id);
+    const site = await getPublicSiteConfig();
+    const overview = await getUserReferralOverview(user.id);
     return NextResponse.json({
       inviteCode: user.inviteCode,
       inviteEnabled: site.inviteEnabled,

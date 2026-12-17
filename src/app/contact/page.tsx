@@ -8,7 +8,7 @@ import { getPublicSiteConfig } from '@/services/settings';
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const site = getPublicSiteConfig();
+  const site = await getPublicSiteConfig();
   const title = `Contact ${site.brandName}`;
   const description = `Get in touch with the ${site.brandName} team for domain support, privacy inquiries, or community collaboration.`;
   return {

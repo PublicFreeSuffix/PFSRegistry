@@ -1,9 +1,8 @@
-import Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as schema from '@/db/schema';
-import { resetDbForTests, runMigrations, setTestDb } from '@/db';
+import { resetDbForTests, type AppDb } from '@/db';
+import { setupTestD1Db } from './helpers/d1-test-db';
 import { MockRegistryDriver, setTestRegistryDriver } from '@/core/drivers/registry';
 import { setTestMailDriver, type MailMessage } from '@/core/drivers/mail';
 import { runInitialSetup } from '@/services/setup';
@@ -22,14 +21,10 @@ import { setSetting } from '@/services/settings';
 describe('Full Registry Lifecycle Integration', () => {
   let mockDriver: MockRegistryDriver;
   let sentMails: MailMessage[];
-  let db: ReturnType<typeof drizzle<typeof schema>>;
+  let db: AppDb;
 
   beforeEach(() => {
-    const sqlite = new Database(':memory:');
-    sqlite.pragma('foreign_keys = ON');
-    db = drizzle(sqlite, { schema });
-    setTestDb(sqlite, db);
-    runMigrations(db);
+    db = setupTestD1Db().db;
 
     mockDriver = new MockRegistryDriver();
     setTestRegistryDriver(mockDriver);
@@ -82,7 +77,7 @@ describe('Full Registry Lifecycle Integration', () => {
       ]
     });
 
-    const suffix = db.select().from(schema.suffixes).get()!;
+    const suffix = (await db.select().from(schema.suffixes).get())!;
     return { adminId: setupRes.adminId, suffix };
   }
 
@@ -112,7 +107,7 @@ describe('Full Registry Lifecycle Integration', () => {
     );
 
     // 2. Enable invite-only mode -> User B without invite code is rejected
-    setSetting('invite.onlyMode', 'true');
+    await setSetting('invite.onlyMode', 'true');
     await expect(
       completeOAuthSignIn({
         profile: {
@@ -139,11 +134,11 @@ describe('Full Registry Lifecycle Integration', () => {
       inviteCode: userA.inviteCode
     });
     expect(userB.domainQuota).toBe(3);
-    const refreshedAlice = db
+    const refreshedAlice = (await db
       .select()
       .from(schema.users)
       .where(eq(schema.users.id, userA.id))
-      .get()!;
+      .get())!;
     expect(refreshedAlice.domainQuota).toBe(3);
     expect(sentMails.some((m) => m.template === 'referral_reward_inviter')).toBe(true);
     expect(sentMails.some((m) => m.template === 'referral_reward_invitee')).toBe(true);
@@ -188,7 +183,8 @@ describe('Full Registry Lifecycle Integration', () => {
     // 7. Fast-forward expiresAt to 6 months from now -> renewal MUST succeed (+12 months)
     const sixMonthsFromNow = new Date();
     sixMonthsFromNow.setMonth(sixMonthsFromNow.getMonth() + 6);
-    db.update(schema.domains)
+    await db
+      .update(schema.domains)
       .set({ expiresAt: sixMonthsFromNow })
       .where(eq(schema.domains.id, registered.id))
       .run();
@@ -246,8 +242,8 @@ describe('Full Registry Lifecycle Integration', () => {
     ).rejects.toThrow(/Per-suffix limit reached/i);
 
     // 10. Create active session for Alice, then Ban Alice -> session revoked + login blocked + domains suspended
-    const { token } = createSessionForUser({ userId: refreshedAlice.id });
-    expect(getUserBySessionToken(token)?.id).toBe(refreshedAlice.id);
+    const { token } = await createSessionForUser({ userId: refreshedAlice.id });
+    expect((await getUserBySessionToken(token))?.id).toBe(refreshedAlice.id);
 
     const banResult = await banUserCascade({
       actorUserId: adminId,
@@ -255,7 +251,7 @@ describe('Full Registry Lifecycle Integration', () => {
       reason: 'Abuse'
     });
     expect(banResult.suspendedDomainsCount).toBe(2);
-    expect(getUserBySessionToken(token)).toBeNull();
+    expect(await getUserBySessionToken(token)).toBeNull();
 
     await expect(
       completeOAuthSignIn({
@@ -270,7 +266,7 @@ describe('Full Registry Lifecycle Integration', () => {
       })
     ).rejects.toThrow(/banned/i);
 
-    const aliceDomainsAfterBan = db
+    const aliceDomainsAfterBan = await db
       .select()
       .from(schema.domains)
       .where(eq(schema.domains.userId, refreshedAlice.id))
@@ -283,7 +279,7 @@ describe('Full Registry Lifecycle Integration', () => {
       targetUserId: refreshedAlice.id
     });
     expect(unbanRes.restoredDomainsCount).toBe(2);
-    const aliceDomainsAfterUnban = db
+    const aliceDomainsAfterUnban = await db
       .select()
       .from(schema.domains)
       .where(eq(schema.domains.userId, refreshedAlice.id))

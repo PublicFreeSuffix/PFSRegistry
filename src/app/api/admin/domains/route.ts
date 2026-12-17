@@ -18,7 +18,7 @@ export async function GET(req: Request) {
       Math.max(5, Number.parseInt(url.searchParams.get('pageSize') || '10', 10) || 10)
     );
 
-    const all = listAllDomainsForAdmin(q);
+    const all = await listAllDomainsForAdmin(q);
     const activeCount = all.filter((d) => d.status === 'active').length;
     const suspendedCount = all.filter((d) => d.status === 'suspended').length;
 

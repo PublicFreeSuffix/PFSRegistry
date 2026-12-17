@@ -25,7 +25,7 @@ function resolveOrigin(req: Request): string {
 export async function GET(req: Request, context: { params: Promise<{ provider: string }> }) {
   const origin = resolveOrigin(req);
   const { provider: rawProvider } = await context.params;
-  const provider = resolveOAuthProviderBySlug(rawProvider);
+  const provider = await resolveOAuthProviderBySlug(rawProvider);
   if (!provider) {
     return NextResponse.redirect(new URL('/auth/signin?error=oauth_failed', origin));
   }
@@ -70,14 +70,14 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
         return NextResponse.redirect(new URL('/auth/signin?error=oauth_failed', origin));
       }
 
-      const verifiedUser = linkAndVerifyGithubForUser({
+      const verifiedUser = await linkAndVerifyGithubForUser({
         userId: targetUserId,
         profile: { ...profile, provider: 'github' }
       });
 
       cookieStore.delete(PENDING_GH_VERIFY_COOKIE);
 
-      const { token, expiresAt } = createSessionForUser({
+      const { token, expiresAt } = await createSessionForUser({
         userId: verifiedUser.id,
         ipAddress,
         userAgent: req.headers.get('user-agent') ?? undefined
@@ -113,7 +113,7 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
 
     cookieStore.delete(PENDING_GH_VERIFY_COOKIE);
 
-    const { token, expiresAt } = createSessionForUser({
+    const { token, expiresAt } = await createSessionForUser({
       userId: user.id,
       ipAddress,
       userAgent: req.headers.get('user-agent') ?? undefined

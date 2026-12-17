@@ -14,11 +14,11 @@ const LEGAL_SLUGS = [
   'disclaimer'
 ] as const;
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   let baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || '';
   if (!baseUrl) {
     try {
-      baseUrl = getPublicSiteConfig().homepageUrl.trim();
+      baseUrl = (await getPublicSiteConfig()).homepageUrl.trim();
     } catch {
       // ignore
     }

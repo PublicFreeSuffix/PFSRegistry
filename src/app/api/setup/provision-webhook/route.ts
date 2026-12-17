@@ -20,9 +20,9 @@ const deleteSchema = z.object({
   webhookId: z.string().trim().min(1, 'webhookId is required')
 });
 
-function resolveDriverConfig(input: { baseUrl?: string; apiToken?: string }) {
-  const baseUrl = input.baseUrl?.trim() || getSetting('pfs.apiBaseUrl');
-  const apiToken = input.apiToken?.trim() || getSetting('pfs.apiToken');
+async function resolveDriverConfig(input: { baseUrl?: string; apiToken?: string }) {
+  const baseUrl = input.baseUrl?.trim() || (await getSetting('pfs.apiBaseUrl'));
+  const apiToken = input.apiToken?.trim() || (await getSetting('pfs.apiToken'));
   if (!baseUrl || !apiToken) {
     throw new ApiError('PFS API Base URL and Bearer token are required', 400, 'pfs_not_configured');
   }
@@ -36,14 +36,14 @@ function resolveDriverConfig(input: { baseUrl?: string; apiToken?: string }) {
  */
 export async function POST(req: Request) {
   try {
-    const completed = isSetupCompleted();
+    const completed = await isSetupCompleted();
     if (completed) {
       await requireAdmin();
     }
 
     const body = provisionSchema.parse(await req.json());
-    const { baseUrl, apiToken } = resolveDriverConfig(body);
-    const driver = getRegistryDriver({ baseUrl, apiToken });
+    const { baseUrl, apiToken } = await resolveDriverConfig(body);
+    const driver = await getRegistryDriver({ baseUrl, apiToken });
     const events = body.events ?? [...RECOMMENDED_PFS_WEBHOOK_EVENTS];
 
     try {
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
 
       // If called from Admin Console after setup, immediately persist the secret & ID
       if (completed) {
-        setSettings({
+        await setSettings({
           'pfs.webhookSecret': created.webhook.secret,
           'pfs.webhookId': created.webhook.id,
           'pfs.webhookUrl': body.webhookUrl
@@ -110,19 +110,19 @@ export async function POST(req: Request) {
  */
 export async function DELETE(req: Request) {
   try {
-    const completed = isSetupCompleted();
+    const completed = await isSetupCompleted();
     if (completed) {
       await requireAdmin();
     }
 
     const body = deleteSchema.parse(await req.json());
-    const { baseUrl, apiToken } = resolveDriverConfig(body);
-    const driver = getRegistryDriver({ baseUrl, apiToken });
+    const { baseUrl, apiToken } = await resolveDriverConfig(body);
+    const driver = await getRegistryDriver({ baseUrl, apiToken });
 
     await driver.deleteWebhook(body.webhookId);
 
-    if (completed && getSetting('pfs.webhookId') === body.webhookId) {
-      setSettings({
+    if (completed && (await getSetting('pfs.webhookId')) === body.webhookId) {
+      await setSettings({
         'pfs.webhookId': '',
         'pfs.webhookUrl': '',
         'pfs.webhookSecret': ''

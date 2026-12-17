@@ -1,9 +1,8 @@
-import Database from 'better-sqlite3';
-import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as schema from '@/db/schema';
-import { resetDbForTests, runMigrations, setTestDb } from '@/db';
+import { resetDbForTests, type AppDb } from '@/db';
+import { setupTestD1Db } from './helpers/d1-test-db';
 import { MockRegistryDriver, setTestRegistryDriver } from '@/core/drivers/registry';
 import { setTestMailDriver, type MailMessage } from '@/core/drivers/mail';
 import { signPfsWebhookPayload, verifyPfsWebhookSignature } from '@/core/webhooks/pfs-verify';
@@ -86,14 +85,10 @@ describe('PFS Webhook HMAC verification', () => {
 describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () => {
   let mockDriver: MockRegistryDriver;
   let sentMails: MailMessage[];
-  let db: ReturnType<typeof drizzle<typeof schema>>;
+  let db: AppDb;
 
   beforeEach(() => {
-    const sqlite = new Database(':memory:');
-    sqlite.pragma('foreign_keys = ON');
-    db = drizzle(sqlite, { schema });
-    setTestDb(sqlite, db);
-    runMigrations(db);
+    db = setupTestD1Db().db;
 
     mockDriver = new MockRegistryDriver();
     setTestRegistryDriver(mockDriver);
@@ -146,7 +141,7 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
       ]
     });
 
-    const suffix = db.select().from(schema.suffixes).get()!;
+    const suffix = (await db.select().from(schema.suffixes).get())!;
     const { user } = await completeOAuthSignIn({
       profile: {
         provider: 'github',
@@ -184,7 +179,7 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
     });
     expect(s1.status).toBe('processed');
     expect(
-      db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get()?.status
+      (await db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get())?.status
     ).toBe('suspended');
 
     const dup = await processPfsWebhookEvent({
@@ -201,7 +196,7 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
       data: { domainId: domain.upstreamDomainId }
     });
     expect(
-      db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get()?.status
+      (await db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get())?.status
     ).toBe('active');
 
     // 3. domain:nsChanged
@@ -214,7 +209,7 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
       }
     });
     expect(
-      db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get()
+      (await db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get())
         ?.nameserversJson
     ).toBe(JSON.stringify(['ns1.desec.io', 'ns2.desec.org']));
 
@@ -225,11 +220,13 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
       data: { contactId: domain.whois!.upstreamContactId }
     });
     expect(
-      db
-        .select()
-        .from(schema.whoisContacts)
-        .where(eq(schema.whoisContacts.id, domain.whois!.id))
-        .get()?.verifiedAt
+      (
+        await db
+          .select()
+          .from(schema.whoisContacts)
+          .where(eq(schema.whoisContacts.id, domain.whois!.id))
+          .get()
+      )?.verifiedAt
     ).not.toBeNull();
 
     // 5. Pull reconciliation catches upstream NS drift
@@ -240,14 +237,15 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
     const rec = await reconcileAllDomainsFromUpstream();
     expect(rec.updated).toBe(1);
     expect(
-      db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get()
+      (await db.select().from(schema.domains).where(eq(schema.domains.id, domain.id)).get())
         ?.nameserversJson
     ).toBe(JSON.stringify(['kiki.bunny.net', 'coco.bunny.net']));
 
     // 6. Expiry reminder (5 days left -> hits 7d threshold once, deduped on 2nd call)
     const now = new Date();
     const in5Days = new Date(now.getTime() + 5 * 86_400_000);
-    db.update(schema.domains)
+    await db
+      .update(schema.domains)
       .set({ expiresAt: in5Days })
       .where(eq(schema.domains.id, domain.id))
       .run();
@@ -258,13 +256,13 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
     expect(rem2.sent).toBe(0);
 
     // 7. domain:released frees up user quota
-    expect(countUserActiveDomains(user.id)).toBe(1);
+    expect(await countUserActiveDomains(user.id)).toBe(1);
     await processPfsWebhookEvent({
       deliveryId: 'del-rel-1',
       event: 'domain:released',
       data: { domainId: domain.upstreamDomainId }
     });
-    expect(countUserActiveDomains(user.id)).toBe(0);
+    expect(await countUserActiveDomains(user.id)).toBe(0);
     expect(sentMails.some((m) => m.template === 'domain_released_webhook')).toBe(true);
 
     // 8. ping event from MyBlogs test delivery is processed cleanly
@@ -333,10 +331,10 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
       ]
     });
 
-    expect(getSetting('pfs.webhookSecret')).toBe(created.webhook.secret);
-    expect(getSetting('pfs.webhookId')).toBe(created.webhook.id);
-    expect(getSetting('smtp.host')).toBe('smtp.example.org');
-    expect(getSetting('smtp.pass')).toBe('secret-smtp-pass');
+    expect(await getSetting('pfs.webhookSecret')).toBe(created.webhook.secret);
+    expect(await getSetting('pfs.webhookId')).toBe(created.webhook.id);
+    expect(await getSetting('smtp.host')).toBe('smtp.example.org');
+    expect(await getSetting('smtp.pass')).toBe('secret-smtp-pass');
 
     // Rollback/reuse test: attempt to register reserved label 'admin' with a NEW WHOIS contact
     const { user } = await completeOAuthSignIn({
@@ -349,7 +347,7 @@ describe('Inbound Webhook sync, pull reconciliation, and expiry reminders', () =
         username: 'rollback'
       }
     });
-    const suffixRow = db.select().from(schema.suffixes).get()!;
+    const suffixRow = (await db.select().from(schema.suffixes).get())!;
 
     let caught: unknown;
     try {

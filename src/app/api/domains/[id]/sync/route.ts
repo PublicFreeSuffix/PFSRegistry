@@ -18,7 +18,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const db = getDb();
     const owned =
       user.role === 'admin'
-        ? db.select({ id: domains.id }).from(domains).where(eq(domains.id, id)).get()
+        ? await db.select({ id: domains.id }).from(domains).where(eq(domains.id, id)).get()
         : db
             .select({ id: domains.id })
             .from(domains)
