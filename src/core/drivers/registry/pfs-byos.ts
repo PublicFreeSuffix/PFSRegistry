@@ -172,10 +172,17 @@ export class PfsByosDriver implements RegistryDriver {
       domainsEnabled: catalogRes.enabled !== false,
       totalByosCount: byosDomains.length,
       activeByosCount: activeByosMap.size,
-      pendingByos
+      pendingByos,
+      disabledActiveByos: []
     };
 
     const catalog = catalogRes.suffixes ?? [];
+    const catalogFqdns = new Set(catalog.map((s) => s.suffix.trim().toLowerCase()));
+    for (const [fqdn] of activeByosMap) {
+      if (!catalogFqdns.has(fqdn)) {
+        diagnostics.disabledActiveByos.push(fqdn);
+      }
+    }
 
     // Fast path: viewer-scoped ownership flags directly on the catalog rows.
     const owned = catalog

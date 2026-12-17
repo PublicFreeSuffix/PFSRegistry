@@ -107,6 +107,7 @@ export interface ConnectionDiagnostics {
   totalByosCount: number;
   activeByosCount: number;
   pendingByos: Array<{ fqdn: string; status: string }>;
+  disabledActiveByos: string[];
 }
 
 export interface RegistryDriver {

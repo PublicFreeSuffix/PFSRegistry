@@ -50,6 +50,7 @@ interface ConnectionDiagnostics {
   totalByosCount: number;
   activeByosCount: number;
   pendingByos: Array<{ fqdn: string; status: string }>;
+  disabledActiveByos?: string[];
 }
 
 const DRAFT_STORAGE_KEY = 'pfsregistry_setup_draft_v2';
@@ -818,6 +819,18 @@ export function SetupWizardClient() {
                         Upstream MyBlogs currently has the Domains module disabled.
                       </div>
                     )}
+                    {pfsDiagnostics &&
+                      pfsDiagnostics.disabledActiveByos &&
+                      pfsDiagnostics.disabledActiveByos.length > 0 && (
+                        <div className='text-destructive'>
+                          Active BYOS domains currently disabled in MyBlogs suffix settings (
+                          <code>enabled = false</code>):{' '}
+                          <span className='font-mono font-medium'>
+                            {pfsDiagnostics.disabledActiveByos.join(', ')}
+                          </span>
+                          . Please enable them in MyBlogs Admin → Suffixes.
+                        </div>
+                      )}
                     {pfsDiagnostics && pfsDiagnostics.pendingByos.length > 0 && (
                       <div>
                         Pending BYOS domains on this account:{' '}
