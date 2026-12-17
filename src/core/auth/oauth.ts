@@ -161,6 +161,27 @@ function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
   }
 }
 
+/**
+ * Parse an upstream OAuth endpoint response as JSON. When the upstream returns
+ * a non-JSON body (e.g. a Cloudflare "error code: 520" HTML/text page), raise a
+ * descriptive error that includes the HTTP status and a body snippet so the
+ * audit trail shows exactly what the upstream sent.
+ */
+async function parseUpstreamJson(
+  res: Response,
+  providerName: string,
+  step: 'token exchange' | 'userinfo'
+): Promise<unknown> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(
+      `${providerName} ${step} returned a non-JSON response (HTTP ${res.status}): ${text.slice(0, 200)}`
+    );
+  }
+}
+
 export async function exchangeOAuthCodeForProfile(params: {
   provider: ResolvedOAuthProvider;
   code: string;
@@ -183,7 +204,10 @@ export async function exchangeOAuthCodeForProfile(params: {
         redirect_uri: params.redirectUri
       })
     });
-    const tokenData = (await tokenRes.json()) as { access_token?: string; error?: string };
+    const tokenData = (await parseUpstreamJson(tokenRes, provider.name, 'token exchange')) as {
+      access_token?: string;
+      error?: string;
+    };
     if (!tokenData.access_token) {
       throw new Error(tokenData.error || 'GitHub token exchange failed');
     }
@@ -195,7 +219,7 @@ export async function exchangeOAuthCodeForProfile(params: {
     };
 
     const userRes = await fetch(provider.userInfoUrl, { headers });
-    const ghUser = (await userRes.json()) as {
+    const ghUser = (await parseUpstreamJson(userRes, provider.name, 'userinfo')) as {
       id: number;
       login: string;
       name?: string | null;
@@ -254,7 +278,7 @@ export async function exchangeOAuthCodeForProfile(params: {
     },
     body: tokenBody
   });
-  const tokenData = (await tokenRes.json()) as {
+  const tokenData = (await parseUpstreamJson(tokenRes, provider.name, 'token exchange')) as {
     access_token?: string;
     id_token?: string;
     error?: string;
@@ -276,7 +300,10 @@ export async function exchangeOAuthCodeForProfile(params: {
       }
     });
     if (profileRes.ok) {
-      claims = (await profileRes.json()) as Record<string, unknown>;
+      claims = (await parseUpstreamJson(profileRes, provider.name, 'userinfo')) as Record<
+        string,
+        unknown
+      >;
     }
   }
 
