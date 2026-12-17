@@ -688,3 +688,76 @@ export async function completeOAuthSignIn(params: {
     needsGithubVerification: !(await isUserGithubVerificationSatisfied(createdUser, now))
   };
 }
+
+/**
+ * Binds an OAuth provider identity to an already signed-in user (e.g. an administrator
+ * created with email+password during Setup who wants one-click OAuth sign-in).
+ */
+export async function bindOAuthAccountToUser(params: {
+  userId: string;
+  profile: OAuthProfile;
+}): Promise<void> {
+  const db = getDb();
+  const now = new Date();
+  const user = await db.select().from(users).where(eq(users.id, params.userId)).get();
+  if (!user || user.bannedAt) {
+    throw new OAuthSignInError('oauth_failed', 'Target user not found or banned');
+  }
+
+  // Ensure this external OAuth account is not already bound to a different local user
+  const existingExternal = await db
+    .select()
+    .from(oauthAccounts)
+    .where(
+      and(
+        eq(oauthAccounts.provider, params.profile.provider),
+        eq(oauthAccounts.providerAccountId, params.profile.providerAccountId)
+      )
+    )
+    .get();
+  if (existingExternal && existingExternal.userId !== user.id) {
+    throw new OAuthSignInError(
+      'github_already_linked',
+      `This ${params.profile.provider} account is already linked to another user.`
+    );
+  }
+  if (existingExternal && existingExternal.userId === user.id) {
+    return; // Already linked
+  }
+
+  // Remove any previous binding for this same provider on this user before inserting new one
+  await db
+    .delete(oauthAccounts)
+    .where(
+      and(eq(oauthAccounts.userId, user.id), eq(oauthAccounts.provider, params.profile.provider))
+    )
+    .run();
+
+  await db
+    .insert(oauthAccounts)
+    .values({
+      id: crypto.randomUUID(),
+      userId: user.id,
+      provider: params.profile.provider,
+      providerAccountId: params.profile.providerAccountId,
+      providerEmail: params.profile.email,
+      providerUsername: params.profile.username,
+      createdAt: now
+    })
+    .run();
+
+  if (params.profile.provider === 'github') {
+    const ghCreatedAt = params.profile.createdAt ? new Date(params.profile.createdAt) : null;
+    await db
+      .update(users)
+      .set({
+        githubAccountId: params.profile.providerAccountId,
+        githubUsername: params.profile.username,
+        githubCreatedAt: ghCreatedAt && !Number.isNaN(ghCreatedAt.getTime()) ? ghCreatedAt : null,
+        githubVerifiedAt: now,
+        updatedAt: now
+      })
+      .where(eq(users.id, user.id))
+      .run();
+  }
+}

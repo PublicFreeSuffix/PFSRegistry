@@ -20,6 +20,7 @@ export default async function MyDomainsPage() {
         initialDomains={domains}
         quotaUsed={user!.usedDomains}
         quotaTotal={user!.domainQuota}
+        disabledNsPresets={site.disabledNsPresets ?? []}
       />
     </NarrowShell>
   );

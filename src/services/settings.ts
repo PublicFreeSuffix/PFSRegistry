@@ -44,7 +44,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   'smtp.pass': '',
   'smtp.fromEmail': '',
   'smtp.fromName': 'PFS Registry',
-  'domains.suspendedNameservers': ''
+  'domains.suspendedNameservers': '',
+  'dns.disabledNsPresets': '[]'
 };
 
 export async function getAllSettingsMap(): Promise<Map<string, string>> {
@@ -150,6 +151,7 @@ export interface PublicSiteConfig {
   oauthProviderList?: PublicOAuthProviderItem[];
   requireGithubVerify: boolean;
   githubMinAgeMonths: number;
+  disabledNsPresets?: string[];
 }
 
 export async function getPrimaryAdminEmail(): Promise<string> {
@@ -183,6 +185,16 @@ export async function getResolvedContactEmail(map?: Map<string, string>): Promis
 function intFrom(map: Map<string, string>, key: string, fallback: number): number {
   const parsed = Number.parseInt(map.get(key) ?? '', 10);
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function parseStringArrayJson(raw: string | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
@@ -249,7 +261,8 @@ export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
     },
     oauthProviderList,
     requireGithubVerify: map.get('auth.requireGithubVerify') === 'true',
-    githubMinAgeMonths: intFrom(map, 'auth.githubMinAgeMonths', 0)
+    githubMinAgeMonths: intFrom(map, 'auth.githubMinAgeMonths', 0),
+    disabledNsPresets: parseStringArrayJson(map.get('dns.disabledNsPresets'))
   };
 }
 
@@ -294,6 +307,7 @@ export async function getAdminSettingsSnapshot() {
     smtpPassMasked: maskSecret(smtpPass),
     smtpFromEmail: map.get('smtp.fromEmail') || '',
     smtpFromName: map.get('smtp.fromName') || '',
-    suspendedNameservers: map.get('domains.suspendedNameservers') || ''
+    suspendedNameservers: map.get('domains.suspendedNameservers') || '',
+    disabledNsPresets: parseStringArrayJson(map.get('dns.disabledNsPresets'))
   };
 }

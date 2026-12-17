@@ -51,7 +51,8 @@ export function RegisterClient({
   contacts,
   userEmail,
   quotaUsed,
-  quotaTotal
+  quotaTotal,
+  disabledNsPresets = []
 }: {
   suffix: {
     id: string;
@@ -64,6 +65,7 @@ export function RegisterClient({
   userEmail: string;
   quotaUsed: number;
   quotaTotal: number;
+  disabledNsPresets?: string[];
 }) {
   const { dict, fmt } = useI18n();
   const router = useRouter();
@@ -101,8 +103,11 @@ export function RegisterClient({
   });
   const [whoisErrors, setWhoisErrors] = useState<Record<string, string>>({});
 
-  // Step 3: Nameservers
-  const [nameservers, setNameservers] = useState<string[]>([...NS_PRESETS[0].nameservers]);
+  // Step 3: Nameservers (default to first enabled preset, or 2 empty custom inputs)
+  const [nameservers, setNameservers] = useState<string[]>(() => {
+    const firstEnabled = NS_PRESETS.find((p) => !disabledNsPresets.includes(p.id));
+    return firstEnabled ? [...firstEnabled.nameservers] : ['', ''];
+  });
   const [nsError, setNsError] = useState<string | null>(null);
 
   // Submit & rollback recovery state
@@ -565,6 +570,7 @@ export function RegisterClient({
               <>
                 <NsEditor
                   nameservers={nameservers}
+                  disabledPresets={disabledNsPresets}
                   onChange={(next) => {
                     setNameservers(next);
                     setNsError(null);

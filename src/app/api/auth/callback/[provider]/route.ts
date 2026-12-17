@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import {
+  bindOAuthAccountToUser,
   completeOAuthSignIn,
   exchangeOAuthCodeForProfile,
   linkAndVerifyGithubForUser,
@@ -42,7 +43,12 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
   cookieStore.delete('pfs_oauth_pkce');
 
   const isVerifyMode = oauthMode === 'verify' && provider.kind === 'github';
-  const errorRedirectBase = isVerifyMode ? '/auth/verify-github' : '/auth/signin';
+  const isBindMode = oauthMode === 'bind';
+  const errorRedirectBase = isBindMode
+    ? '/admin'
+    : isVerifyMode
+      ? '/auth/verify-github'
+      : '/auth/signin';
 
   if (!code || !state || !expectedState || state !== expectedState) {
     return NextResponse.redirect(new URL(`${errorRedirectBase}?error=oauth_failed`, origin));
@@ -57,6 +63,21 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
       codeVerifier
     });
     const ipAddress = clientIp(req);
+
+    // Account OAuth binding flow (e.g. Admin linking SEUS/GitHub/Google/OIDC for one-click login)
+    if (isBindMode) {
+      const currentUser = await getCurrentSessionUser();
+      if (!currentUser) {
+        return NextResponse.redirect(new URL('/auth/signin?error=oauth_failed', origin));
+      }
+      await bindOAuthAccountToUser({
+        userId: currentUser.id,
+        profile: provider.kind === 'github' ? { ...profile, provider: 'github' } : profile
+      });
+      return NextResponse.redirect(
+        new URL(`/admin?tab=settings&bound=${encodeURIComponent(provider.name)}`, origin)
+      );
+    }
 
     // Supplementary GitHub developer verification flow (for SEUS/Google/custom OAuth users)
     if (isVerifyMode) {

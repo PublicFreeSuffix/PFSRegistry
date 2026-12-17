@@ -47,7 +47,10 @@ export async function PATCH(req: Request) {
       'smtp.user': body.smtpUser,
       'smtp.fromEmail': body.smtpFromEmail,
       'smtp.fromName': body.smtpFromName,
-      'domains.suspendedNameservers': body.suspendedNameservers
+      'domains.suspendedNameservers': body.suspendedNameservers,
+      ...(body.disabledNsPresets !== undefined
+        ? { 'dns.disabledNsPresets': JSON.stringify(body.disabledNsPresets) }
+        : {})
     };
 
     // Only overwrite secret fields when a non-empty new value is provided

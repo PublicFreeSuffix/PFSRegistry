@@ -70,11 +70,13 @@ export interface UserDomainItem {
 export function MyDomainsClient({
   initialDomains,
   quotaUsed,
-  quotaTotal
+  quotaTotal,
+  disabledNsPresets = []
 }: {
   initialDomains: UserDomainItem[];
   quotaUsed: number;
   quotaTotal: number;
+  disabledNsPresets?: string[];
 }) {
   const { dict, fmt } = useI18n();
   const [domains, setDomains] = useState<UserDomainItem[]>(initialDomains);
@@ -647,7 +649,11 @@ export function MyDomainsClient({
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSaveNs} className='space-y-4'>
-            <NsEditor nameservers={nsDraft} onChange={setNsDraft} />
+            <NsEditor
+              nameservers={nsDraft}
+              onChange={setNsDraft}
+              disabledPresets={disabledNsPresets}
+            />
             <DialogFooter>
               <Button type='button' variant='outline' onClick={() => setNsTarget(null)}>
                 {dict.common.cancel}

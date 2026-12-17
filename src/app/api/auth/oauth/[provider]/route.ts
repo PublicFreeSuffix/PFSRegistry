@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { generateToken } from '@/core/crypto/secrets';
 import { buildOAuthAuthorizeUrl, generatePkcePair } from '@/core/auth/oauth';
+import { getCurrentSessionUser } from '@/core/auth/session';
 import { resolveOAuthProviderBySlug } from '@/services/oauth-providers';
 import { checkRequestRateLimit } from '@/core/net/rate-limit';
 
@@ -29,8 +30,17 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
 
   const url = new URL(req.url);
   const inviteCode = url.searchParams.get('ref')?.trim().toUpperCase() || '';
-  const mode =
-    url.searchParams.get('mode') === 'verify' && provider.kind === 'github' ? 'verify' : 'login';
+  const rawMode = url.searchParams.get('mode');
+  let mode: 'login' | 'verify' | 'bind' = 'login';
+  if (rawMode === 'verify' && provider.kind === 'github') {
+    mode = 'verify';
+  } else if (rawMode === 'bind') {
+    const currentUser = await getCurrentSessionUser();
+    if (!currentUser) {
+      return NextResponse.redirect(new URL('/auth/signin?error=oauth_failed', origin));
+    }
+    mode = 'bind';
+  }
   const state = generateToken(24);
   const redirectUri = `${origin}/api/auth/callback/${provider.slug}`;
 
@@ -58,8 +68,8 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
     cookieStore.delete('pfs_oauth_pkce');
   }
 
-  if (mode === 'verify') {
-    cookieStore.set('pfs_oauth_mode', 'verify', {
+  if (mode === 'verify' || mode === 'bind') {
+    cookieStore.set('pfs_oauth_mode', mode, {
       httpOnly: true,
       sameSite: 'lax',
       secure: process.env.NODE_ENV === 'production',

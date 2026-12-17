@@ -218,7 +218,8 @@ export const adminSettingsUpdateSchema = z.object({
   smtpPass: z.string().optional(),
   smtpFromEmail: z.string().trim().optional(),
   smtpFromName: z.string().trim().optional(),
-  suspendedNameservers: z.string().trim().optional()
+  suspendedNameservers: z.string().trim().optional(),
+  disabledNsPresets: z.array(z.string().trim().max(32)).max(20).optional()
 });
 
 export const adminSuffixUpsertSchema = z.object({

@@ -35,6 +35,8 @@ import { AdminUsersTable, type AdminUserRow } from './admin-users-table';
 import { AdminDomainsTable, type AdminDomainRow } from './admin-domains-table';
 import { AdminSuffixesTable, type AdminSuffixRow } from './admin-suffixes-table';
 import { AdminOAuthProvidersPanel } from './admin-oauth-providers';
+import { AdminOAuthBindingsCard } from './admin-oauth-bindings';
+import { NS_PRESETS } from '@/core/validation/ns-presets';
 
 interface AdminSettingsData {
   brandName: string;
@@ -68,12 +70,21 @@ interface AdminSettingsData {
   smtpFromEmail: string;
   smtpFromName: string;
   suspendedNameservers: string;
+  disabledNsPresets?: string[];
 }
 
 export function AdminConsoleClient() {
   const { dict } = useI18n();
   const { setActiveTheme } = useThemeConfig();
-  const [tab, setTab] = useState('users');
+  const [tab, setTab] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const qsTab = new URLSearchParams(window.location.search).get('tab');
+      if (qsTab && ['users', 'domains', 'suffixes', 'settings', 'logs'].includes(qsTab)) {
+        return qsTab;
+      }
+    }
+    return 'users';
+  });
 
   const [usersRefreshKey, setUsersRefreshKey] = useState(0);
   const [domainsRefreshKey, setDomainsRefreshKey] = useState(0);
@@ -400,7 +411,8 @@ export function AdminConsoleClient() {
           smtpPass: secretInputs.smtpPass || undefined,
           smtpFromEmail: settings.smtpFromEmail,
           smtpFromName: settings.smtpFromName,
-          suspendedNameservers: settings.suspendedNameservers
+          suspendedNameservers: settings.suspendedNameservers,
+          disabledNsPresets: settings.disabledNsPresets ?? []
         })
       });
       const data = (await res.json()) as {
@@ -1014,10 +1026,53 @@ export function AdminConsoleClient() {
                       }
                     />
                   </div>
+
+                  {/* NS Presets Enable / Disable */}
+                  <div className='space-y-2 border-t pt-3'>
+                    <div>
+                      <Label className='text-xs font-medium'>
+                        Available Nameserver (NS) Presets
+                      </Label>
+                      <p className='text-muted-foreground text-[11px]'>
+                        Toggle which quick-select NS presets appear during domain registration and
+                        NS editing. Users can always enter 2–4 custom nameservers.
+                      </p>
+                    </div>
+                    <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
+                      {NS_PRESETS.map((preset) => {
+                        const disabledList = settings.disabledNsPresets ?? [];
+                        const isEnabled = !disabledList.includes(preset.id);
+                        return (
+                          <div
+                            key={preset.id}
+                            className='flex items-center justify-between rounded-lg border px-3 py-2'
+                          >
+                            <div className='min-w-0 pr-2'>
+                              <div className='text-xs font-medium'>{preset.label}</div>
+                              <div className='text-muted-foreground truncate font-mono text-[10px]'>
+                                {preset.nameservers.slice(0, 2).join(', ')}
+                              </div>
+                            </div>
+                            <Switch
+                              checked={isEnabled}
+                              onCheckedChange={(checked) => {
+                                const next = checked
+                                  ? disabledList.filter((id) => id !== preset.id)
+                                  : Array.from(new Set([...disabledList, preset.id]));
+                                setSettings({ ...settings, disabledNsPresets: next });
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
 
               <AdminOAuthProvidersPanel />
+
+              <AdminOAuthBindingsCard />
 
               <Card>
                 <CardHeader className='pb-2'>
