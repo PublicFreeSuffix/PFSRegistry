@@ -81,7 +81,7 @@ export function NarrowShell({
     <div className='bg-background text-foreground flex min-h-dvh flex-col'>
       {/* Sticky narrow 650px header */}
       <header className='bg-background/90 sticky top-0 z-40 border-b backdrop-blur-md'>
-        <div className='mx-auto flex h-14 w-full max-w-[650px] items-center justify-between gap-2 px-4'>
+        <div className='mx-auto flex h-14 w-full max-w-[980px] items-center justify-between gap-2 px-4'>
           <Link
             href='/'
             className='flex items-center gap-2 font-semibold tracking-tight transition-opacity hover:opacity-80'
@@ -128,7 +128,7 @@ export function NarrowShell({
 
         {/* Top navigation strip inside 650px container */}
         <nav className='border-t'>
-          <div className='mx-auto flex w-full max-w-[650px] items-center gap-1 overflow-x-auto px-4 py-1.5'>
+          <div className='mx-auto flex w-full max-w-[980px] items-center gap-1 overflow-x-auto px-4 py-1.5'>
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
@@ -207,11 +207,11 @@ export function NarrowShell({
       </header>
 
       {/* Main 650px narrow content container */}
-      <main className='mx-auto w-full max-w-[650px] flex-1 px-4 py-6'>{children}</main>
+      <main className='mx-auto w-full max-w-[980px] flex-1 px-4 py-6'>{children}</main>
 
       {/* Clean 650px footer */}
       <footer className='border-t py-6'>
-        <div className='mx-auto flex w-full max-w-[650px] flex-col gap-3 px-4 text-xs text-muted-foreground'>
+        <div className='mx-auto flex w-full max-w-[980px] flex-col gap-3 px-4 text-xs text-muted-foreground'>
           <div className='flex flex-col items-center justify-between gap-2 sm:flex-row'>
             <div className='flex flex-wrap items-center justify-center gap-4'>
               {site.homepageUrl && (

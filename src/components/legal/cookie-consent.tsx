@@ -129,7 +129,7 @@ export function CookieConsentProvider({ children }: { children: React.ReactNode 
           aria-label={isZh ? 'Cookie 同意通知' : 'Cookie consent notice'}
           className='fixed inset-x-0 bottom-3 z-50 px-3'
         >
-          <div className='bg-card/95 mx-auto w-full max-w-[650px] space-y-3 rounded-2xl border p-4 shadow-lg backdrop-blur-md'>
+          <div className='bg-card/95 mx-auto w-full max-w-[980px] space-y-3 rounded-2xl border p-4 shadow-lg backdrop-blur-md'>
             <div className='flex items-start gap-2.5'>
               <Cookie className='text-primary mt-0.5 h-4 w-4 shrink-0' />
               <div className='space-y-1 text-xs leading-relaxed'>
