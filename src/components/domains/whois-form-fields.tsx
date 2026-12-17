@@ -3,6 +3,13 @@
 import React from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select';
 import { WHOIS_COUNTRIES } from '@/core/validation/countries';
 import { useI18n } from '@/components/i18n/i18n-provider';
 
@@ -99,18 +106,25 @@ export function WhoisFormFields({
 
       <div className='space-y-1'>
         <Label className='text-xs'>{dict.register.country} *</Label>
-        <select
+        <Select
           value={value.country}
-          onChange={(e) => set('country', e.target.value)}
-          className='border-input bg-background flex h-9 w-full rounded-md border px-3 text-sm outline-none focus:ring-2 focus:ring-ring'
-          required
+          onValueChange={(val) => {
+            if (val) set('country', val);
+          }}
         >
-          {WHOIS_COUNTRIES.map((c) => (
-            <option key={c.code} value={c.code}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger className='h-9 w-full text-xs'>
+            <SelectValue>
+              {WHOIS_COUNTRIES.find((c) => c.code === value.country)?.name ?? value.country}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent className='max-h-64'>
+            {WHOIS_COUNTRIES.map((c) => (
+              <SelectItem key={c.code} value={c.code} className='text-xs'>
+                {c.name} ({c.code})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {err('country')}
       </div>
 

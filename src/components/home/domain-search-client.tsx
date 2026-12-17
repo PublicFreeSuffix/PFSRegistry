@@ -6,6 +6,13 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight, CheckCircle2, Search, XCircle, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useI18n } from '@/components/i18n/i18n-provider';
@@ -96,20 +103,14 @@ export function DomainSearchClient({
           <Sparkles className='h-3.5 w-3.5' />
           <span>PFS Subregistry</span>
         </div>
-        <h1 className='text-2xl font-bold tracking-tight sm:text-3xl'>
-          {dict.home.heroTitle}
-        </h1>
-        <p className='text-muted-foreground mx-auto max-w-md text-sm'>
-          {dict.home.heroSubtitle}
-        </p>
+        <h1 className='text-2xl font-bold tracking-tight sm:text-3xl'>{dict.home.heroTitle}</h1>
+        <p className='text-muted-foreground mx-auto max-w-md text-sm'>{dict.home.heroSubtitle}</p>
       </section>
 
       {/* Quota banner for signed-in users */}
       {user && (
         <div className='bg-muted/50 flex items-center justify-between rounded-xl border px-4 py-2.5 text-xs'>
-          <span className='text-muted-foreground font-medium'>
-            {dict.home.quotaBanner}
-          </span>
+          <span className='text-muted-foreground font-medium'>{dict.home.quotaBanner}</span>
           <div className='flex items-center gap-2'>
             <Badge variant='secondary' className='font-mono'>
               {fmt(dict.home.quotaUsedOf, {
@@ -128,9 +129,7 @@ export function DomainSearchClient({
       <Card>
         <CardContent className='p-4 sm:p-5'>
           {suffixes.length === 0 ? (
-            <p className='text-muted-foreground py-4 text-center text-sm'>
-              {dict.home.noSuffixes}
-            </p>
+            <p className='text-muted-foreground py-4 text-center text-sm'>{dict.home.noSuffixes}</p>
           ) : (
             <form onSubmit={handleCheck} className='space-y-3'>
               <div className='flex flex-col gap-2 sm:flex-row'>
@@ -149,21 +148,29 @@ export function DomainSearchClient({
                   <span className='text-muted-foreground select-none px-1 font-mono text-sm'>
                     .
                   </span>
-                  <select
-                    aria-label='Domain suffix'
+                  <Select
                     value={suffixId}
-                    onChange={(e) => {
-                      setSuffixId(e.target.value);
-                      setResult(null);
+                    onValueChange={(val) => {
+                      if (val) {
+                        setSuffixId(val);
+                        setResult(null);
+                      }
                     }}
-                    className='bg-transparent py-2 pr-3 pl-1 font-mono text-sm font-medium outline-none'
                   >
-                    {suffixes.map((s) => (
-                      <option key={s.id} value={s.id} className='bg-background text-foreground'>
-                        {s.suffixUnicode}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      aria-label='Domain suffix'
+                      className='h-9 border-0 bg-transparent pr-2 pl-1 font-mono text-sm font-medium shadow-none focus-visible:ring-0 dark:bg-transparent'
+                    >
+                      <SelectValue>{selectedSuffix?.suffixUnicode ?? ''}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent align='end'>
+                      {suffixes.map((s) => (
+                        <SelectItem key={s.id} value={s.id} className='font-mono text-xs'>
+                          .{s.suffixUnicode}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
 
                 <Button type='submit' disabled={checking || !label.trim()} className='sm:w-28'>

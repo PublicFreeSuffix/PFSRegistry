@@ -19,6 +19,14 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import { useI18n } from '@/components/i18n/i18n-provider';
 
 interface AdminUserRow {
@@ -72,6 +80,7 @@ interface AdminSuffixGrantRow {
 interface AdminSettingsData {
   brandName: string;
   copyrightName: string;
+  contactEmail: string;
   pfsApiBaseUrl: string;
   pfsApiTokenMasked: string;
   pfsWebhookSecretMasked: string;
@@ -124,11 +133,17 @@ export function AdminConsoleClient() {
 
   const [suffixes, setSuffixes] = useState<AdminSuffixRow[]>([]);
   const [syncingSuffixes, setSyncingSuffixes] = useState(false);
-  const [grantsSuffixId, setGrantsSuffixId] = useState<string | null>(null);
-  const [grants, setGrants] = useState<AdminSuffixGrantRow[]>([]);
-  const [grantsLoading, setGrantsLoading] = useState(false);
-  const [grantEmail, setGrantEmail] = useState('');
-  const [grantingEmail, setGrantingEmail] = useState(false);
+
+  // Dialog states replacing browser confirm()/prompt()
+  const [banTarget, setBanTarget] = useState<AdminUserRow | null>(null);
+  const [banReasonInput, setBanReasonInput] = useState('');
+  const [quotaTarget, setQuotaTarget] = useState<AdminUserRow | null>(null);
+  const [quotaInput, setQuotaInput] = useState('');
+  const [suspendTarget, setSuspendTarget] = useState<AdminDomainRow | null>(null);
+  const [suspendReasonInput, setSuspendReasonInput] = useState('');
+  const [suffixQuotaTarget, setSuffixQuotaTarget] = useState<AdminSuffixRow | null>(null);
+  const [suffixQuotaInput, setSuffixQuotaInput] = useState('');
+  const [dialogBusy, setDialogBusy] = useState(false);
 
   const [settings, setSettings] = useState<AdminSettingsData | null>(null);
   const [secretInputs, setSecretInputs] = useState({
@@ -205,67 +220,133 @@ export function AdminConsoleClient() {
 
   const handleBanToggle = async (u: AdminUserRow) => {
     if (!u.banned) {
-      if (!window.confirm(dict.admin.banConfirm)) return;
-      const reason = window.prompt('Ban reason (optional):') ?? '';
-      const res = await fetch(`/api/admin/users/${u.id}`, {
+      setBanTarget(u);
+      setBanReasonInput('');
+      return;
+    }
+    const res = await fetch(`/api/admin/users/${u.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'unban' })
+    });
+    if (!res.ok) {
+      toast.error('Failed to unban user');
+    } else {
+      toast.success('User unbanned');
+      void loadUsers(userSearch);
+    }
+  };
+
+  const confirmBanUser = async () => {
+    if (!banTarget) return;
+    setDialogBusy(true);
+    try {
+      const res = await fetch(`/api/admin/users/${banTarget.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'ban', reason })
+        body: JSON.stringify({ action: 'ban', reason: banReasonInput.trim() })
       });
       const data = (await res.json()) as { error?: string; suspendedDomainsCount?: number };
       if (!res.ok) {
         toast.error(data.error || 'Failed to ban user');
       } else {
         toast.success(`User banned (${data.suspendedDomainsCount ?? 0} domains suspended)`);
+        setBanTarget(null);
         void loadUsers(userSearch);
       }
-    } else {
-      const res = await fetch(`/api/admin/users/${u.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'unban' })
-      });
-      if (!res.ok) {
-        toast.error('Failed to unban user');
-      } else {
-        toast.success('User unbanned');
-        void loadUsers(userSearch);
-      }
+    } finally {
+      setDialogBusy(false);
     }
   };
 
-  const handleAdjustQuota = async (u: AdminUserRow) => {
-    const nextRaw = window.prompt(`Set domain quota for ${u.email}:`, String(u.domainQuota));
-    if (nextRaw === null) return;
-    const domainQuota = Number.parseInt(nextRaw, 10);
-    if (!Number.isFinite(domainQuota) || domainQuota < 0) return;
+  const handleAdjustQuota = (u: AdminUserRow) => {
+    setQuotaTarget(u);
+    setQuotaInput(String(u.domainQuota));
+  };
 
-    const res = await fetch(`/api/admin/users/${u.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'set_quota', domainQuota })
-    });
-    if (res.ok) {
-      toast.success('Quota updated');
-      void loadUsers(userSearch);
-    } else {
-      toast.error('Failed to update quota');
+  const confirmAdjustQuota = async () => {
+    if (!quotaTarget) return;
+    const domainQuota = Number.parseInt(quotaInput, 10);
+    if (!Number.isFinite(domainQuota) || domainQuota < 0) {
+      toast.error('Please enter a valid non-negative integer');
+      return;
+    }
+    setDialogBusy(true);
+    try {
+      const res = await fetch(`/api/admin/users/${quotaTarget.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set_quota', domainQuota })
+      });
+      if (res.ok) {
+        toast.success('Quota updated');
+        setQuotaTarget(null);
+        void loadUsers(userSearch);
+      } else {
+        toast.error('Failed to update quota');
+      }
+    } finally {
+      setDialogBusy(false);
     }
   };
 
   const handleDomainStatus = async (d: AdminDomainRow, status: 'active' | 'suspended') => {
-    const suspendReason =
-      status === 'suspended' ? (window.prompt('Suspend reason (optional):') ?? '') : undefined;
+    if (status === 'suspended') {
+      setSuspendTarget(d);
+      setSuspendReasonInput('');
+      return;
+    }
     const res = await fetch(`/api/admin/domains/${d.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, suspendReason })
+      body: JSON.stringify({ status })
     });
     if (res.ok) {
       toast.success(`Domain ${status}`);
       void loadDomains(domainSearch);
     } else {
       toast.error('Failed to update domain');
+    }
+  };
+
+  const confirmSuspendDomain = async () => {
+    if (!suspendTarget) return;
+    setDialogBusy(true);
+    try {
+      const res = await fetch(`/api/admin/domains/${suspendTarget.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'suspended',
+          suspendReason: suspendReasonInput.trim() || undefined
+        })
+      });
+      if (res.ok) {
+        toast.success('Domain suspended');
+        setSuspendTarget(null);
+        void loadDomains(domainSearch);
+      } else {
+        toast.error('Failed to suspend domain');
+      }
+    } finally {
+      setDialogBusy(false);
+    }
+  };
+
+  const confirmSuffixQuota = async () => {
+    if (!suffixQuotaTarget) return;
+    const raw = suffixQuotaInput.trim();
+    const parsed = raw ? Number.parseInt(raw, 10) : null;
+    if (parsed !== null && (!Number.isFinite(parsed) || parsed < 1 || parsed > 1000)) {
+      toast.error('Enter an integer between 1 and 1000, or leave blank for unlimited');
+      return;
+    }
+    setDialogBusy(true);
+    try {
+      await handleUpdateSuffix(suffixQuotaTarget, { maxPerUser: parsed });
+      setSuffixQuotaTarget(null);
+    } finally {
+      setDialogBusy(false);
     }
   };
 
@@ -337,61 +418,6 @@ export function AdminConsoleClient() {
     }
   };
 
-  const openGrantsPanel = async (suffixId: string) => {
-    setGrantsSuffixId(suffixId);
-    setGrantsLoading(true);
-    setGrantEmail('');
-    try {
-      const res = await fetch(`/api/admin/suffixes/${suffixId}/grants`);
-      if (res.ok) {
-        const data = (await res.json()) as { grants: AdminSuffixGrantRow[] };
-        setGrants(data.grants);
-      } else {
-        setGrants([]);
-        toast.error('Failed to load grants');
-      }
-    } finally {
-      setGrantsLoading(false);
-    }
-  };
-
-  const handleGrantUser = async (suffixId: string) => {
-    const email = grantEmail.trim().toLowerCase();
-    if (!email) return;
-    setGrantingEmail(true);
-    try {
-      const res = await fetch(`/api/admin/suffixes/${suffixId}/grants`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userEmail: email })
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { grants: AdminSuffixGrantRow[] };
-        setGrants(data.grants);
-        setGrantEmail('');
-        toast.success(dict.admin.grantsSaved);
-      } else {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        toast.error(data.error || 'Failed to grant suffix');
-      }
-    } finally {
-      setGrantingEmail(false);
-    }
-  };
-
-  const handleRevokeGrant = async (suffixId: string, userId: string) => {
-    const res = await fetch(
-      `/api/admin/suffixes/${suffixId}/grants?userId=${encodeURIComponent(userId)}`,
-      { method: 'DELETE' }
-    );
-    if (res.ok) {
-      setGrants((prev) => prev.filter((g) => g.userId !== userId));
-      toast.success(dict.admin.grantsSaved);
-    } else {
-      toast.error('Failed to revoke grant');
-    }
-  };
-
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settings) return;
@@ -403,6 +429,7 @@ export function AdminConsoleClient() {
         body: JSON.stringify({
           brandName: settings.brandName,
           copyrightName: settings.copyrightName,
+          contactEmail: settings.contactEmail,
           pfsApiBaseUrl: settings.pfsApiBaseUrl,
           pfsApiToken: secretInputs.pfsApiToken || undefined,
           pfsWebhookSecret: secretInputs.pfsWebhookSecret || undefined,
@@ -792,15 +819,6 @@ export function AdminConsoleClient() {
                       </div>
                     </div>
                     <div className='flex items-center gap-2'>
-                      <Button
-                        size='sm'
-                        variant='outline'
-                        className='h-7 gap-1 px-2.5 text-xs'
-                        onClick={() => void openGrantsPanel(s.id)}
-                      >
-                        <ShieldCheck className='h-3 w-3' />
-                        {dict.admin.manageGrants}
-                      </Button>
                       <span className='text-muted-foreground text-xs'>
                         {dict.setup.maxPerUser}:
                       </span>
@@ -809,74 +827,14 @@ export function AdminConsoleClient() {
                         variant='outline'
                         className='h-7 px-2.5 font-mono text-xs'
                         onClick={() => {
-                          const raw = window.prompt(
-                            `Max domains per user for .${s.suffixUnicode} (leave blank for unlimited):`,
-                            s.maxPerUser ? String(s.maxPerUser) : ''
-                          );
-                          if (raw === null) return;
-                          const parsed = raw.trim() ? Number.parseInt(raw, 10) : null;
-                          void handleUpdateSuffix(s, { maxPerUser: parsed });
+                          setSuffixQuotaTarget(s);
+                          setSuffixQuotaInput(s.maxPerUser ? String(s.maxPerUser) : '');
                         }}
                       >
                         {s.maxPerUser ?? dict.common.unlimited}
                       </Button>
                     </div>
                   </div>
-
-                  {grantsSuffixId === s.id && (
-                    <div className='border-t pt-3'>
-                      <p className='text-muted-foreground text-[11px]'>{dict.admin.grantsHint}</p>
-                      <div className='mt-2 flex items-center gap-2'>
-                        <Input
-                          value={grantEmail}
-                          onChange={(e) => setGrantEmail(e.target.value)}
-                          placeholder={dict.admin.grantByEmail}
-                          type='email'
-                          className='h-8 flex-1 text-xs'
-                        />
-                        <Button
-                          size='sm'
-                          className='h-8 gap-1 text-xs'
-                          disabled={grantingEmail || !grantEmail.trim()}
-                          onClick={() => void handleGrantUser(s.id)}
-                        >
-                          {dict.admin.grantButton}
-                        </Button>
-                      </div>
-                      <div className='mt-2 space-y-1.5'>
-                        {grantsLoading ? (
-                          <p className='text-muted-foreground text-xs'>…</p>
-                        ) : grants.length === 0 ? (
-                          <p className='text-muted-foreground text-xs'>{dict.admin.noGrants}</p>
-                        ) : (
-                          grants.map((g) => (
-                            <div
-                              key={g.id}
-                              className='flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5'
-                            >
-                              <div className='min-w-0'>
-                                <div className='truncate text-xs font-medium'>
-                                  {g.userName}
-                                  {g.banned ? ' 🚫' : ''}
-                                </div>
-                                <div className='text-muted-foreground truncate text-[11px]'>
-                                  {g.userEmail}
-                                </div>
-                              </div>
-                              <Button
-                                size='sm'
-                                variant='outline'
-                                className='h-7 shrink-0 px-2 text-[11px]'
-                                onClick={() => void handleRevokeGrant(s.id, g.userId)}
-                              >
-                                {dict.admin.revoke}
-                              </Button>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  )}
                 </CardContent>
               </Card>
             ))}
@@ -897,6 +855,15 @@ export function AdminConsoleClient() {
                     <Input
                       value={settings.brandName}
                       onChange={(e) => setSettings({ ...settings, brandName: e.target.value })}
+                    />
+                  </div>
+                  <div className='space-y-1'>
+                    <Label className='text-xs'>Legal / Abuse Contact Email</Label>
+                    <Input
+                      type='email'
+                      placeholder='legal@example.org'
+                      value={settings.contactEmail ?? ''}
+                      onChange={(e) => setSettings({ ...settings, contactEmail: e.target.value })}
                     />
                   </div>
                   <div className='space-y-1'>
@@ -1393,6 +1360,178 @@ export function AdminConsoleClient() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* Ban User Dialog */}
+      <Dialog open={Boolean(banTarget)} onOpenChange={(open) => !open && setBanTarget(null)}>
+        <DialogContent className='max-w-sm'>
+          <DialogHeader>
+            <DialogTitle className='text-base'>Ban User</DialogTitle>
+            <DialogDescription className='text-xs'>
+              {dict.admin.banConfirm} ({banTarget?.email})
+            </DialogDescription>
+          </DialogHeader>
+          <div className='space-y-1.5'>
+            <Label className='text-xs'>Ban Reason (optional)</Label>
+            <Input
+              value={banReasonInput}
+              onChange={(e) => setBanReasonInput(e.target.value)}
+              placeholder='AUP violation / spam / phishing'
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => setBanTarget(null)}
+              disabled={dialogBusy}
+            >
+              {dict.common.cancel}
+            </Button>
+            <Button
+              type='button'
+              variant='destructive'
+              size='sm'
+              onClick={() => void confirmBanUser()}
+              disabled={dialogBusy}
+            >
+              {dialogBusy ? dict.common.saving : dict.admin.banUser}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Adjust User Quota Dialog */}
+      <Dialog open={Boolean(quotaTarget)} onOpenChange={(open) => !open && setQuotaTarget(null)}>
+        <DialogContent className='max-w-sm'>
+          <DialogHeader>
+            <DialogTitle className='text-base'>Set Domain Quota</DialogTitle>
+            <DialogDescription className='text-xs'>{quotaTarget?.email}</DialogDescription>
+          </DialogHeader>
+          <div className='space-y-1.5'>
+            <Label className='text-xs'>Domain Quota</Label>
+            <Input
+              type='number'
+              min={0}
+              max={10000}
+              value={quotaInput}
+              onChange={(e) => setQuotaInput(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => setQuotaTarget(null)}
+              disabled={dialogBusy}
+            >
+              {dict.common.cancel}
+            </Button>
+            <Button
+              type='button'
+              size='sm'
+              onClick={() => void confirmAdjustQuota()}
+              disabled={dialogBusy}
+            >
+              {dialogBusy ? dict.common.saving : dict.common.save}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Suspend Domain Dialog */}
+      <Dialog
+        open={Boolean(suspendTarget)}
+        onOpenChange={(open) => !open && setSuspendTarget(null)}
+      >
+        <DialogContent className='max-w-sm'>
+          <DialogHeader>
+            <DialogTitle className='text-base'>
+              Suspend Domain — <span className='font-mono'>{suspendTarget?.fqdnUnicode}</span>
+            </DialogTitle>
+            <DialogDescription className='text-xs'>
+              Suspends DNS delegation upstream and notifies the domain owner.
+            </DialogDescription>
+          </DialogHeader>
+          <div className='space-y-1.5'>
+            <Label className='text-xs'>Suspend Reason (optional)</Label>
+            <Input
+              value={suspendReasonInput}
+              onChange={(e) => setSuspendReasonInput(e.target.value)}
+              placeholder='Abuse report / policy violation'
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => setSuspendTarget(null)}
+              disabled={dialogBusy}
+            >
+              {dict.common.cancel}
+            </Button>
+            <Button
+              type='button'
+              variant='destructive'
+              size='sm'
+              onClick={() => void confirmSuspendDomain()}
+              disabled={dialogBusy}
+            >
+              {dialogBusy ? dict.common.saving : 'Suspend'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Suffix Per-User Limit Dialog */}
+      <Dialog
+        open={Boolean(suffixQuotaTarget)}
+        onOpenChange={(open) => !open && setSuffixQuotaTarget(null)}
+      >
+        <DialogContent className='max-w-sm'>
+          <DialogHeader>
+            <DialogTitle className='text-base'>
+              Per-User Limit —{' '}
+              <span className='font-mono'>.{suffixQuotaTarget?.suffixUnicode}</span>
+            </DialogTitle>
+            <DialogDescription className='text-xs'>
+              Maximum domains per user for this suffix. Leave blank for unlimited.
+            </DialogDescription>
+          </DialogHeader>
+          <div className='space-y-1.5'>
+            <Label className='text-xs'>{dict.setup.maxPerUser}</Label>
+            <Input
+              type='number'
+              min={1}
+              max={1000}
+              placeholder={dict.common.unlimited}
+              value={suffixQuotaInput}
+              onChange={(e) => setSuffixQuotaInput(e.target.value)}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => setSuffixQuotaTarget(null)}
+              disabled={dialogBusy}
+            >
+              {dict.common.cancel}
+            </Button>
+            <Button
+              type='button'
+              size='sm'
+              onClick={() => void confirmSuffixQuota()}
+              disabled={dialogBusy}
+            >
+              {dialogBusy ? dict.common.saving : dict.common.save}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

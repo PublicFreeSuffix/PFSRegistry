@@ -19,6 +19,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select';
 import { WizardStepper, type WizardStepItem } from '@/components/ui/wizard-stepper';
 import { useI18n } from '@/components/i18n/i18n-provider';
 import { NS_PRESETS } from '@/core/validation/ns-presets';
@@ -443,8 +450,31 @@ export function RegisterClient({
                 className='mt-0.5'
               />
               <span className='text-muted-foreground leading-relaxed'>
-                I agree to the PFS &amp; BYOS Domain Registration Agreement and Acceptable Use
-                Policy, and confirm that the WHOIS holder details I provide are accurate.
+                I agree to the{' '}
+                <Link
+                  href='/legal/domain-registration'
+                  target='_blank'
+                  className='text-primary underline underline-offset-2'
+                >
+                  Domain Registration Agreement
+                </Link>
+                ,{' '}
+                <Link
+                  href='/legal/aup'
+                  target='_blank'
+                  className='text-primary underline underline-offset-2'
+                >
+                  Acceptable Use Policy
+                </Link>
+                , and{' '}
+                <Link
+                  href='/legal/privacy'
+                  target='_blank'
+                  className='text-primary underline underline-offset-2'
+                >
+                  Privacy Policy
+                </Link>
+                , and confirm that the WHOIS holder details I provide are accurate.
               </span>
             </label>
           </CardContent>
@@ -489,18 +519,28 @@ export function RegisterClient({
             {holderMode === 'existing' && contactList.length > 0 ? (
               <div className='space-y-2'>
                 <Label className='text-xs'>{dict.register.selectHolder}</Label>
-                <select
+                <Select
                   value={selectedContactId}
-                  onChange={(e) => setSelectedContactId(e.target.value)}
-                  className='border-input bg-background flex h-9 w-full rounded-md border px-3 text-sm outline-none focus:ring-2 focus:ring-ring'
+                  onValueChange={(val) => {
+                    if (val) setSelectedContactId(val);
+                  }}
                 >
-                  {contactList.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.handle} — {c.firstName} {c.lastName} ({c.email})
-                      {c.label ? ` [${c.label}]` : ''}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className='h-9 w-full text-xs'>
+                    <SelectValue>
+                      {selectedContact
+                        ? `${selectedContact.handle} — ${selectedContact.firstName} ${selectedContact.lastName} (${selectedContact.email})`
+                        : dict.register.selectHolder}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {contactList.map((c) => (
+                      <SelectItem key={c.id} value={c.id} className='text-xs'>
+                        {c.handle} — {c.firstName} {c.lastName} ({c.email})
+                        {c.label ? ` [${c.label}]` : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             ) : (
               <WhoisFormFields value={whoisForm} onChange={setWhoisForm} errors={whoisErrors} />

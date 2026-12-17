@@ -125,6 +125,12 @@ export const setupWizardSchema = z.object({
   adminPassword: z.string().min(8, 'Admin password must be at least 8 characters').max(128),
   brandName: z.string().trim().min(1, 'Brand name is required').max(80),
   copyrightName: z.string().trim().min(1, 'Copyright name is required').max(120),
+  contactEmail: z
+    .string()
+    .trim()
+    .max(255)
+    .refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'Valid contact email is required')
+    .default(''),
   pfsApiBaseUrl: z.string().trim().url('Valid PFS API base URL is required (e.g. https://s.eus)'),
   pfsApiToken: z.string().trim().min(8, 'PFS API Bearer token is required'),
   pfsWebhookSecret: z.string().trim().max(256).default(''),
@@ -171,6 +177,12 @@ export const setupWizardSchema = z.object({
 export const adminSettingsUpdateSchema = z.object({
   brandName: z.string().trim().min(1).max(80).optional(),
   copyrightName: z.string().trim().min(1).max(120).optional(),
+  contactEmail: z
+    .string()
+    .trim()
+    .max(255)
+    .refine((v) => !v || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'Valid contact email is required')
+    .optional(),
   pfsApiBaseUrl: safeHttpUrlSchema.optional(),
   pfsApiToken: z.string().trim().optional(),
   pfsWebhookSecret: z.string().trim().optional(),

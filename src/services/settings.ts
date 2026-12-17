@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   'app.setupCompleted': 'false',
   'brand.name': 'PFS Registry',
   'brand.copyright': '© PFS Registry. All rights reserved.',
+  'brand.contactEmail': '',
   'pfs.apiBaseUrl': 'https://s.eus',
   'pfs.apiToken': '',
   'pfs.webhookSecret': '',
@@ -115,6 +116,7 @@ export interface PublicSiteConfig {
   setupCompleted: boolean;
   brandName: string;
   copyrightName: string;
+  contactEmail: string;
   initialUserQuota: number;
   inviteEnabled: boolean;
   inviteOnlyMode: boolean;
@@ -136,10 +138,17 @@ export function getPublicSiteConfig(): PublicSiteConfig {
   const googleSecret =
     getSetting('oauth.google.clientSecret') || process.env.GOOGLE_CLIENT_SECRET || '';
 
+  const contactEmail =
+    getSetting('brand.contactEmail') ||
+    getSetting('smtp.fromEmail') ||
+    process.env.SUPPORT_EMAIL ||
+    '';
+
   return {
     setupCompleted: isSetupCompleted(),
     brandName: getSetting('brand.name') || 'PFS Registry',
     copyrightName: getSetting('brand.copyright') || '© PFS Registry',
+    contactEmail,
     initialUserQuota: getSettingInt('quota.initialPerUser', 2),
     inviteEnabled: getSettingBool('invite.enabled'),
     inviteOnlyMode: getSettingBool('invite.onlyMode'),
@@ -164,6 +173,7 @@ export function getAdminSettingsSnapshot() {
   return {
     brandName: getSetting('brand.name'),
     copyrightName: getSetting('brand.copyright'),
+    contactEmail: getSetting('brand.contactEmail'),
     pfsApiBaseUrl: getSetting('pfs.apiBaseUrl'),
     pfsApiTokenMasked: maskSecret(pfsToken),
     pfsApiTokenConfigured: Boolean(pfsToken),

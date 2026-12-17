@@ -96,6 +96,7 @@ export function SetupWizardClient() {
   const [adminPasswordConfirm, setAdminPasswordConfirm] = useState('');
   const [brandName, setBrandName] = useState('PFS Registry');
   const [copyrightName, setCopyrightName] = useState('© PFS Registry. All rights reserved.');
+  const [contactEmail, setContactEmail] = useState('');
 
   // Step 2: PFS BYOS API & Suffixes
   const [pfsApiBaseUrl, setPfsApiBaseUrl] = useState('https://s.eus');
@@ -573,6 +574,7 @@ export function SetupWizardClient() {
         adminPassword,
         brandName: brandName.trim(),
         copyrightName: copyrightName.trim(),
+        contactEmail: contactEmail.trim() || adminEmail.trim(),
         pfsApiBaseUrl: pfsApiBaseUrl.trim(),
         pfsApiToken: pfsApiToken.trim(),
         pfsWebhookSecret: webhookSecret.trim(),
@@ -743,6 +745,17 @@ export function SetupWizardClient() {
                 {fieldErrors.copyrightName && (
                   <p className='text-destructive text-[11px]'>{fieldErrors.copyrightName}</p>
                 )}
+              </div>
+              <div className='space-y-1 sm:col-span-2'>
+                <Label className='text-xs'>
+                  Legal / Abuse Contact Email (auto-filled into Terms, Privacy, Domain &amp; AUP)
+                </Label>
+                <Input
+                  type='email'
+                  value={contactEmail}
+                  onChange={(e) => setContactEmail(e.target.value)}
+                  placeholder={adminEmail || 'legal@example.org'}
+                />
               </div>
             </CardContent>
           </Card>

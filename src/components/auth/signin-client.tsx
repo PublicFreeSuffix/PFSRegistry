@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Github, Mail, ShieldCheck, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -136,8 +137,22 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
             )}
           </div>
 
-          <p className='text-muted-foreground text-center text-xs'>
-            {dict.auth.oauthOnlyNote}
+          <p className='text-muted-foreground text-center text-xs'>{dict.auth.oauthOnlyNote}</p>
+
+          <p className='text-muted-foreground text-center text-[11px] leading-relaxed'>
+            By signing in, you agree to our{' '}
+            <Link href='/legal/terms' className='text-primary underline underline-offset-2'>
+              Terms of Service
+            </Link>
+            ,{' '}
+            <Link href='/legal/privacy' className='text-primary underline underline-offset-2'>
+              Privacy Policy
+            </Link>
+            , and{' '}
+            <Link href='/legal/aup' className='text-primary underline underline-offset-2'>
+              Acceptable Use Policy
+            </Link>
+            .
           </p>
 
           <Separator />
@@ -155,9 +170,7 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
 
           {showAdmin && (
             <form onSubmit={handleAdminLogin} className='space-y-3 pt-1'>
-              {adminError && (
-                <p className='text-destructive text-xs'>{adminError}</p>
-              )}
+              {adminError && <p className='text-destructive text-xs'>{adminError}</p>}
               <div className='space-y-1'>
                 <Label htmlFor='admin-email' className='text-xs'>
                   {dict.auth.adminEmail}

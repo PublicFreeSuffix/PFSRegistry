@@ -3,7 +3,6 @@ import { ZodError } from 'zod';
 import type { User } from '@/db/schema';
 import { RegistryDriverError } from '@/core/drivers/registry';
 import { getCurrentSessionUser } from './session';
-import { authenticateApiToken } from '@/services/api-tokens';
 
 export class ApiError extends Error {
   constructor(
@@ -17,36 +16,8 @@ export class ApiError extends Error {
   }
 }
 
-/**
- * Resolves a Bearer personal API token (`Authorization: Bearer pfr_…`) to its
- * user. Returns null when the header is absent or the token is unknown.
- */
-export function getUserFromBearerToken(req: Request | undefined | null): User | null {
-  if (!req) return null;
-  const auth = req.headers.get('authorization');
-  if (!auth?.startsWith('Bearer ')) return null;
-  const raw = auth.slice(7).trim();
-  if (!raw) return null;
-  return authenticateApiToken(raw);
-}
-
-/**
- * Unified user authentication for user-facing APIs: session cookie first,
- * personal Bearer API token as fallback. Pass the incoming `Request` so token
- * auth can engage. Admin-only routes keep using `requireAdmin()` WITHOUT the
- * request — API tokens can never touch suffix/platform management.
- */
-export async function requireUser(req?: Request): Promise<User> {
-  let user: User | null = null;
-  try {
-    user = await getCurrentSessionUser();
-  } catch {
-    // No request/cookie scope (e.g. direct handler invocation in tests) —
-    // fall through to Bearer token auth below.
-  }
-  if (!user && req) {
-    user = getUserFromBearerToken(req);
-  }
+export async function requireUser(_req?: Request): Promise<User> {
+  const user = await getCurrentSessionUser();
   if (!user) {
     throw new ApiError('Authentication required', 401, 'unauthorized');
   }
@@ -56,18 +27,12 @@ export async function requireUser(req?: Request): Promise<User> {
   return user;
 }
 
-/**
- * Optional-viewer variant for public endpoints (suffix catalog, availability
- * check): session or Bearer token when present, null for anonymous callers.
- */
-export async function getOptionalViewer(req?: Request): Promise<User | null> {
+export async function getOptionalViewer(_req?: Request): Promise<User | null> {
   try {
-    const sessionUser = await getCurrentSessionUser();
-    if (sessionUser) return sessionUser;
+    return await getCurrentSessionUser();
   } catch {
-    // no cookie scope — ignore
+    return null;
   }
-  return getUserFromBearerToken(req);
 }
 
 export async function requireAdmin(): Promise<User> {

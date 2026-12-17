@@ -2,14 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import {
-  AlertTriangle,
-  CalendarClock,
-  Globe,
-  RefreshCw,
-  Server,
-  UserCheck
-} from 'lucide-react';
+import { AlertTriangle, CalendarClock, Globe, RefreshCw, Server, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -23,11 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { useI18n } from '@/components/i18n/i18n-provider';
 import { NsEditor } from './ns-editor';
-import {
-  EMPTY_WHOIS_FORM,
-  WhoisFormFields,
-  type WhoisFormValue
-} from './whois-form-fields';
+import { EMPTY_WHOIS_FORM, WhoisFormFields, type WhoisFormValue } from './whois-form-fields';
 
 export interface UserDomainItem {
   id: string;
@@ -76,6 +65,8 @@ export function MyDomainsClient({
   const [nsDraft, setNsDraft] = useState<string[]>([]);
   const [nsSaving, setNsSaving] = useState(false);
 
+  const [renewTarget, setRenewTarget] = useState<UserDomainItem | null>(null);
+
   // WHOIS Dialog state
   const [whoisTarget, setWhoisTarget] = useState<UserDomainItem | null>(null);
   const [whoisDraft, setWhoisDraft] = useState<WhoisFormValue>(EMPTY_WHOIS_FORM);
@@ -107,9 +98,14 @@ export function MyDomainsClient({
     );
   };
 
-  const handleRenew = async (domain: UserDomainItem) => {
+  const handleRenew = (domain: UserDomainItem) => {
     if (!domain.renewable) return;
-    if (!window.confirm(dict.domains.renewConfirm)) return;
+    setRenewTarget(domain);
+  };
+
+  const confirmRenew = async () => {
+    if (!renewTarget) return;
+    const domain = renewTarget;
     setBusyId(domain.id);
     try {
       const res = await fetch(`/api/domains/${domain.id}/renew`, { method: 'POST' });
@@ -117,10 +113,9 @@ export function MyDomainsClient({
       if (!res.ok) {
         toast.error(data.error || 'Renewal failed');
       } else if (data.domain) {
-        setDomains((prev) =>
-          prev.map((item) => (item.id === domain.id ? data.domain! : item))
-        );
+        setDomains((prev) => prev.map((item) => (item.id === domain.id ? data.domain! : item)));
         toast.success(dict.domains.renewSuccess);
+        setRenewTarget(null);
       }
     } catch {
       toast.error('Network error');
@@ -137,9 +132,7 @@ export function MyDomainsClient({
       if (!res.ok) {
         toast.error(data.error || 'Sync failed');
       } else if (data.domain) {
-        setDomains((prev) =>
-          prev.map((item) => (item.id === domain.id ? data.domain! : item))
-        );
+        setDomains((prev) => prev.map((item) => (item.id === domain.id ? data.domain! : item)));
         toast.success('Synced latest status from PFS');
       }
     } catch {
@@ -184,9 +177,7 @@ export function MyDomainsClient({
       if (!res.ok) {
         toast.error(data.error || 'Failed to update NS');
       } else if (data.domain) {
-        setDomains((prev) =>
-          prev.map((item) => (item.id === nsTarget.id ? data.domain! : item))
-        );
+        setDomains((prev) => prev.map((item) => (item.id === nsTarget.id ? data.domain! : item)));
         toast.success(dict.domains.editNsSuccess);
         setNsTarget(null);
       }
@@ -285,16 +276,13 @@ export function MyDomainsClient({
               <CardContent className='space-y-3 p-4'>
                 <div className='flex flex-wrap items-center justify-between gap-2'>
                   <div className='flex items-center gap-2'>
-                    <span className='font-mono text-sm font-bold'>
-                      {domain.fqdnUnicode}
-                    </span>
+                    <span className='font-mono text-sm font-bold'>{domain.fqdnUnicode}</span>
                     {statusBadge(domain.status)}
                   </div>
                   <div className='text-muted-foreground flex items-center gap-1 text-xs'>
                     <CalendarClock className='h-3.5 w-3.5' />
                     <span>
-                      {dict.domains.expiresAt}:{' '}
-                      {new Date(domain.expiresAt).toLocaleDateString()}
+                      {dict.domains.expiresAt}: {new Date(domain.expiresAt).toLocaleDateString()}
                     </span>
                   </div>
                 </div>
@@ -362,9 +350,7 @@ export function MyDomainsClient({
                     disabled={!domain.renewable || busyId === domain.id}
                     onClick={() => void handleRenew(domain)}
                     className='h-8 gap-1.5 text-xs'
-                    title={
-                      domain.renewable ? dict.domains.renewBtn : dict.domains.renewNotEligible
-                    }
+                    title={domain.renewable ? dict.domains.renewBtn : dict.domains.renewNotEligible}
                   >
                     <RefreshCw className='h-3.5 w-3.5' />
                     {dict.domains.renewBtn}
@@ -428,11 +414,7 @@ export function MyDomainsClient({
           <form onSubmit={handleSaveNs} className='space-y-4'>
             <NsEditor nameservers={nsDraft} onChange={setNsDraft} />
             <DialogFooter>
-              <Button
-                type='button'
-                variant='outline'
-                onClick={() => setNsTarget(null)}
-              >
+              <Button type='button' variant='outline' onClick={() => setNsTarget(null)}>
                 {dict.common.cancel}
               </Button>
               <Button type='submit' disabled={nsSaving}>
@@ -443,11 +425,42 @@ export function MyDomainsClient({
         </DialogContent>
       </Dialog>
 
+      {/* Renew Confirmation Dialog */}
+      <Dialog open={Boolean(renewTarget)} onOpenChange={(open) => !open && setRenewTarget(null)}>
+        <DialogContent className='max-w-sm'>
+          <DialogHeader>
+            <DialogTitle className='text-base'>
+              {dict.domains.renewBtn} —{' '}
+              <span className='font-mono'>{renewTarget?.fqdnUnicode}</span>
+            </DialogTitle>
+          </DialogHeader>
+          <p className='text-muted-foreground text-xs leading-relaxed'>
+            {dict.domains.renewConfirm}
+          </p>
+          <DialogFooter>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => setRenewTarget(null)}
+              disabled={busyId === renewTarget?.id}
+            >
+              {dict.common.cancel}
+            </Button>
+            <Button
+              type='button'
+              size='sm'
+              onClick={() => void confirmRenew()}
+              disabled={busyId === renewTarget?.id}
+            >
+              {busyId === renewTarget?.id ? dict.common.saving : dict.domains.renewBtn}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Edit WHOIS Holder Dialog */}
-      <Dialog
-        open={Boolean(whoisTarget)}
-        onOpenChange={(open) => !open && setWhoisTarget(null)}
-      >
+      <Dialog open={Boolean(whoisTarget)} onOpenChange={(open) => !open && setWhoisTarget(null)}>
         <DialogContent className='max-h-[85vh] max-w-[560px] overflow-y-auto'>
           <DialogHeader>
             <DialogTitle className='text-base'>
@@ -458,11 +471,7 @@ export function MyDomainsClient({
           <form onSubmit={handleSaveWhois} className='space-y-4'>
             <WhoisFormFields value={whoisDraft} onChange={setWhoisDraft} />
             <DialogFooter>
-              <Button
-                type='button'
-                variant='outline'
-                onClick={() => setWhoisTarget(null)}
-              >
+              <Button type='button' variant='outline' onClick={() => setWhoisTarget(null)}>
                 {dict.common.cancel}
               </Button>
               <Button type='submit' disabled={whoisSaving}>

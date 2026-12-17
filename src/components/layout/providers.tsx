@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { ActiveThemeProvider } from '../themes/active-theme';
 import QueryProvider from './query-provider';
 import { I18nProvider } from '@/components/i18n/i18n-provider';
+import { CookieConsentProvider } from '@/components/legal/cookie-consent';
 import type { Locale } from '@/core/i18n';
 
 export default function Providers({
@@ -46,7 +47,9 @@ export default function Providers({
   return (
     <ActiveThemeProvider initialTheme={activeThemeValue}>
       <I18nProvider initialLocale={initialLocale}>
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          <CookieConsentProvider>{children}</CookieConsentProvider>
+        </QueryProvider>
       </I18nProvider>
     </ActiveThemeProvider>
   );

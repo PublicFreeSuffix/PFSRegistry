@@ -24,6 +24,7 @@ export async function PATCH(req: Request) {
     const updates: Record<string, string | number | boolean | undefined> = {
       'brand.name': body.brandName,
       'brand.copyright': body.copyrightName,
+      'brand.contactEmail': body.contactEmail,
       'pfs.apiBaseUrl': body.pfsApiBaseUrl ? body.pfsApiBaseUrl.replace(/\/+$/, '') : undefined,
       'pfs.webhookId': body.pfsWebhookId,
       'pfs.webhookUrl': body.pfsWebhookUrl,

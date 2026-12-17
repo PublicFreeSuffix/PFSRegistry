@@ -74,6 +74,7 @@ export async function runInitialSetup(
     setSettingsInTx(tx, {
       'brand.name': input.brandName,
       'brand.copyright': input.copyrightName,
+      'brand.contactEmail': input.contactEmail || input.smtpFromEmail || email,
       'pfs.apiBaseUrl': input.pfsApiBaseUrl.replace(/\/+$/, ''),
       'pfs.apiToken': input.pfsApiToken,
       'pfs.webhookSecret': input.pfsWebhookSecret || '',

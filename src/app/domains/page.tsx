@@ -1,6 +1,5 @@
 import { NarrowShell } from '@/components/layout/narrow-shell';
 import { MyDomainsClient } from '@/components/domains/my-domains-client';
-import { ApiTokensCard } from '@/components/domains/api-tokens-card';
 import { getPageContext } from '@/lib/page-context';
 import { listUserDomains } from '@/services/domains';
 
@@ -17,9 +16,6 @@ export default async function MyDomainsPage() {
         quotaUsed={user!.usedDomains}
         quotaTotal={user!.domainQuota}
       />
-      <div className='mt-6'>
-        <ApiTokensCard />
-      </div>
     </NarrowShell>
   );
 }

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LanguageSwitcher, useI18n } from '@/components/i18n/i18n-provider';
+import { useCookieConsent } from '@/components/legal/cookie-consent';
+import { getLegalNavLinks } from '@/core/legal/documents';
 import type { PublicSiteConfig } from '@/services/settings';
 import { cn } from '@/lib/utils';
 
@@ -42,7 +44,9 @@ export function NarrowShell({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { dict } = useI18n();
+  const { dict, locale } = useI18n();
+  const { openSettings: openCookieSettings } = useCookieConsent();
+  const legalLinks = getLegalNavLinks(locale);
   const { resolvedTheme, setTheme } = useTheme();
 
   const handleLogout = async () => {
@@ -124,9 +128,7 @@ export function NarrowShell({
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const active =
-                  item.href === '/'
-                    ? pathname === '/'
-                    : pathname.startsWith(item.href);
+                  item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
                 return (
                   <Link
                     key={item.href}
@@ -153,43 +155,64 @@ export function NarrowShell({
 
       {/* Clean 650px footer */}
       <footer className='border-t py-6'>
-        <div className='mx-auto flex w-full max-w-[650px] flex-col items-center justify-between gap-3 px-4 text-xs text-muted-foreground sm:flex-row'>
-          <div className='flex flex-wrap items-center justify-center gap-4'>
-            {site.homepageUrl && (
-              <a
-                href={site.homepageUrl}
-                target='_blank'
-                rel='noopener noreferrer'
-                className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
-              >
-                {dict.nav.homepage}
-                <ExternalLink className='h-3 w-3' />
-              </a>
-            )}
-            {site.forumUrl && (
-              <a
-                href={site.forumUrl}
-                target='_blank'
-                rel='noopener noreferrer'
-                className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
-              >
-                {dict.nav.forum}
-                <ExternalLink className='h-3 w-3' />
-              </a>
-            )}
-            {site.telegramUrl && (
-              <a
-                href={site.telegramUrl}
-                target='_blank'
-                rel='noopener noreferrer'
-                className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
-              >
-                {dict.nav.telegram}
-                <ExternalLink className='h-3 w-3' />
-              </a>
-            )}
+        <div className='mx-auto flex w-full max-w-[650px] flex-col gap-3 px-4 text-xs text-muted-foreground'>
+          <div className='flex flex-col items-center justify-between gap-2 sm:flex-row'>
+            <div className='flex flex-wrap items-center justify-center gap-4'>
+              {site.homepageUrl && (
+                <a
+                  href={site.homepageUrl}
+                  target='_blank'
+                  rel='noopener noreferrer'
+                  className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
+                >
+                  {dict.nav.homepage}
+                  <ExternalLink className='h-3 w-3' />
+                </a>
+              )}
+              {site.forumUrl && (
+                <a
+                  href={site.forumUrl}
+                  target='_blank'
+                  rel='noopener noreferrer'
+                  className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
+                >
+                  {dict.nav.forum}
+                  <ExternalLink className='h-3 w-3' />
+                </a>
+              )}
+              {site.telegramUrl && (
+                <a
+                  href={site.telegramUrl}
+                  target='_blank'
+                  rel='noopener noreferrer'
+                  className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
+                >
+                  {dict.nav.telegram}
+                  <ExternalLink className='h-3 w-3' />
+                </a>
+              )}
+            </div>
+            <div className='text-center sm:text-right'>{site.copyrightName}</div>
           </div>
-          <div className='text-center sm:text-right'>{site.copyrightName}</div>
+
+          <div className='flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t pt-3 text-[11px] sm:justify-start'>
+            {legalLinks.map((item) => (
+              <Link
+                key={item.slug}
+                href={item.href}
+                className='hover:text-foreground transition-colors'
+              >
+                {item.label}
+              </Link>
+            ))}
+            <button
+              type='button'
+              onClick={openCookieSettings}
+              className='hover:text-foreground cursor-pointer transition-colors'
+            >
+              {locale === 'zh-CN' ? 'Cookie 设置' : 'Cookie Settings'}
+            </button>
+          </div>
         </div>
       </footer>
     </div>

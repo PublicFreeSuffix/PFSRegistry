@@ -12,7 +12,6 @@ import {
 } from '@/db/schema';
 import { getRegistryDriver, RegistryDriverError } from '@/core/drivers/registry';
 import { ApiError } from '@/core/auth/guards';
-import { canUserAccessSuffix, hasOwnerRegistrationTreatment } from './suffixes';
 import { eventBus } from '@/core/events/bus';
 import { ensureEventListenersRegistered } from '@/core/events/listeners';
 import {
@@ -103,12 +102,11 @@ export function serializeDomain(
 export async function checkDomainAvailability(
   suffixId: string,
   rawLabel: string,
-  viewer?: { id: string; role: string } | null
+  _viewer?: { id: string; role: string } | null
 ) {
   const db = getDb();
   const suffixRow = db.select().from(suffixes).where(eq(suffixes.id, suffixId)).get();
-  // 404 (not 403) for unauthorized private suffixes to avoid leaking their existence
-  if (!suffixRow || !suffixRow.enabled || !canUserAccessSuffix(suffixRow, viewer)) {
+  if (!suffixRow || !suffixRow.enabled) {
     throw new ApiError(
       'Selected suffix is not available for registration',
       404,
@@ -231,13 +229,6 @@ export async function registerUserDomain(params: {
   if (!suffixRow || !suffixRow.enabled) {
     throw new ApiError('This suffix is not accepting registrations', 403, 'suffix_disabled');
   }
-  if (!canUserAccessSuffix(suffixRow, params.user)) {
-    throw new ApiError(
-      'This suffix is restricted and not granted to your account',
-      403,
-      'suffix_not_granted'
-    );
-  }
 
   const label = params.label.trim().toLowerCase();
   if (label.length < suffixRow.minLabelLength || label.length > suffixRow.maxLabelLength) {
@@ -258,20 +249,19 @@ export async function registerUserDomain(params: {
     );
   }
 
-  // Enforce per-suffix max per user quota.
-  // Own-suffix treatment (admins + explicitly granted users) bypasses this cap:
-  // a granted BYOS admin registers here as if the suffix were their own.
-  if (suffixRow.maxPerUser !== null && suffixRow.maxPerUser !== undefined) {
-    const exempt = hasOwnerRegistrationTreatment(suffixRow, params.user);
-    if (!exempt) {
-      const suffixUsed = countUserDomainsInSuffix(params.user.id, suffixRow.id);
-      if (suffixUsed >= suffixRow.maxPerUser) {
-        throw new ApiError(
-          `Per-suffix limit reached for .${suffixRow.suffix} (${suffixUsed}/${suffixRow.maxPerUser})`,
-          403,
-          'suffix_quota_exceeded'
-        );
-      }
+  // Enforce per-suffix max per user quota (admins exempt)
+  if (
+    suffixRow.maxPerUser !== null &&
+    suffixRow.maxPerUser !== undefined &&
+    params.user.role !== 'admin'
+  ) {
+    const suffixUsed = countUserDomainsInSuffix(params.user.id, suffixRow.id);
+    if (suffixUsed >= suffixRow.maxPerUser) {
+      throw new ApiError(
+        `Per-suffix limit reached for .${suffixRow.suffix} (${suffixUsed}/${suffixRow.maxPerUser})`,
+        403,
+        'suffix_quota_exceeded'
+      );
     }
   }
 
