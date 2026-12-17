@@ -32,7 +32,7 @@ function parseNonNegativeInt(raw: string | null): number {
 }
 
 export function WelcomeClient({ site, signedIn }: { site: PublicSiteConfig; signedIn: boolean }) {
-  const { dict } = useI18n();
+  const { dict, fmt } = useI18n();
   const searchParams = useSearchParams();
 
   const providerName = (searchParams.get('provider') || '').slice(0, 64);
@@ -50,7 +50,7 @@ export function WelcomeClient({ site, signedIn }: { site: PublicSiteConfig; sign
   if (channel > 0) {
     rewards.push({
       key: 'channel',
-      label: dict.auth.welcomeChannelReward.replace('{provider}', providerName),
+      label: fmt(dict.auth.welcomeChannelReward, { provider: providerName }),
       value: channel,
       highlight: true
     });
@@ -67,7 +67,7 @@ export function WelcomeClient({ site, signedIn }: { site: PublicSiteConfig; sign
         </div>
         <CardTitle className='mt-2 text-lg'>{dict.auth.welcomeTitle}</CardTitle>
         <CardDescription className='text-xs'>
-          {dict.auth.welcomeSubtitle.replace('{brand}', site.brandName)}
+          {fmt(dict.auth.welcomeSubtitle, { brand: site.brandName })}
           {!signedIn ? ' · ' + dict.auth.welcomeSessionPending : ''}
         </CardDescription>
       </CardHeader>

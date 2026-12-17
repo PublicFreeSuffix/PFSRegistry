@@ -21,7 +21,7 @@ export function VerifyEmailClient({
   providerName: string;
   suggestedEmail: string;
 }) {
-  const { dict } = useI18n();
+  const { dict, fmt } = useI18n();
   const router = useRouter();
 
   const [step, setStep] = useState<Step>('email');
@@ -153,10 +153,10 @@ export function VerifyEmailClient({
         </div>
         <CardTitle className='mt-2 text-lg'>{dict.auth.verifyEmailTitle}</CardTitle>
         <CardDescription className='text-xs'>
-          {dict.auth.verifyEmailSubtitle.replace('{provider}', providerName)}
+          {fmt(dict.auth.verifyEmailSubtitle, { provider: providerName })}
         </CardDescription>
         <CardDescription className='text-muted-foreground text-[10px]'>
-          {dict.auth.verifyEmailNote.replace('{provider}', providerName)}
+          {fmt(dict.auth.verifyEmailNote, { provider: providerName })}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -192,7 +192,7 @@ export function VerifyEmailClient({
         ) : (
           <form onSubmit={handleConfirm} className='space-y-3'>
             <p className='text-muted-foreground text-xs'>
-              {dict.auth.codeSentNote.replace('{email}', sentTo)}
+              {fmt(dict.auth.codeSentNote, { email: sentTo })}
             </p>
             <div className='space-y-1'>
               <Label className='text-xs' htmlFor='verify-code-input'>
@@ -244,7 +244,7 @@ export function VerifyEmailClient({
                 disabled={resendIn > 0 || loading}
               >
                 {resendIn > 0
-                  ? dict.auth.resendIn.replace('{seconds}', String(resendIn))
+                  ? fmt(dict.auth.resendIn, { seconds: resendIn })
                   : dict.auth.resendBtn}
               </button>
             </div>
