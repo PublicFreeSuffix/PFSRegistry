@@ -1,9 +1,14 @@
+import type { Metadata } from 'next';
 import { NarrowShell } from '@/components/layout/narrow-shell';
 import { InvitesClient } from '@/components/invites/invites-client';
 import { getPageContext } from '@/lib/page-context';
 import { getUserReferralOverview } from '@/services/users';
 
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  title: 'Invite Friends',
+  robots: { index: false, follow: false }
+};
 
 export default async function InvitesPage() {
   const { site, user } = await getPageContext({ requireAuth: true });

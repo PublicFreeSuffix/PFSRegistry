@@ -4,8 +4,10 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import * as schema from '@/db/schema';
 import { resetDbForTests, runMigrations, setTestDb } from '@/db';
 import {
+  assertSafeDiscoveryUrl,
   createOAuthProvider,
   deleteOAuthProvider,
+  isPrivateOrReservedIp,
   listActiveOAuthProviders,
   listOAuthProvidersForAdmin,
   OAUTH_PROVIDER_PRESETS,
@@ -107,5 +109,31 @@ describe('Dynamic OAuth Providers (SEUS + Custom OIDC + Logo validation)', () =>
     expect(() => validateLogoDataUrl(unsafeSvg)).toThrow(/disallowed active content/i);
 
     expect(() => validateLogoDataUrl('https://evil.example/logo.png')).toThrow(/valid/i);
+  });
+
+  it('blocks SSRF targets in OIDC discovery (private IPs, loopback, link-local, HTTP, .internal)', async () => {
+    expect(isPrivateOrReservedIp('127.0.0.1')).toBe(true);
+    expect(isPrivateOrReservedIp('10.0.0.5')).toBe(true);
+    expect(isPrivateOrReservedIp('172.16.12.1')).toBe(true);
+    expect(isPrivateOrReservedIp('192.168.1.1')).toBe(true);
+    expect(isPrivateOrReservedIp('169.254.169.254')).toBe(true);
+    expect(isPrivateOrReservedIp('100.64.0.1')).toBe(true);
+    expect(isPrivateOrReservedIp('::1')).toBe(true);
+    expect(isPrivateOrReservedIp('::ffff:127.0.0.1')).toBe(true);
+    expect(isPrivateOrReservedIp('fe80::1')).toBe(true);
+    expect(isPrivateOrReservedIp('fc00::1')).toBe(true);
+    expect(isPrivateOrReservedIp('1.1.1.1')).toBe(false);
+    expect(isPrivateOrReservedIp('2606:4700:4700::1111')).toBe(false);
+
+    await expect(assertSafeDiscoveryUrl('http://s.eus')).rejects.toThrow(/https/i);
+    await expect(assertSafeDiscoveryUrl('https://127.0.0.1')).rejects.toThrow(/private/i);
+    await expect(assertSafeDiscoveryUrl('https://169.254.169.254')).rejects.toThrow(/private/i);
+    await expect(assertSafeDiscoveryUrl('https://localhost')).rejects.toThrow(/not allowed/i);
+    await expect(assertSafeDiscoveryUrl('https://metadata.google.internal')).rejects.toThrow(
+      /not allowed/i
+    );
+    await expect(assertSafeDiscoveryUrl('https://user:pass@1.1.1.1')).rejects.toThrow(
+      /credentials/i
+    );
   });
 });

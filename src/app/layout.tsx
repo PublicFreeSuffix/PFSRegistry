@@ -3,7 +3,6 @@ import { Toaster } from '@/components/ui/sonner';
 import { fontVariables } from '@/components/themes/font.config';
 import { DEFAULT_THEME, THEMES } from '@/components/themes/theme.config';
 import ThemeProvider from '@/components/themes/theme-provider';
-import { GoogleAnalytics } from '@/components/analytics/google-analytics';
 import { cn } from '@/lib/utils';
 import { LOCALE_COOKIE_NAME, resolveLocale } from '@/core/i18n';
 import { getPublicSiteConfig } from '@/services/settings';
@@ -166,7 +165,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           fontVariables
         )}
       >
-        <GoogleAnalytics gaId={gaId} />
         <NextTopLoader color='var(--primary)' showSpinner={false} />
         <NuqsAdapter>
           <ThemeProvider
@@ -176,7 +174,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             disableTransitionOnChange
             enableColorScheme
           >
-            <Providers activeThemeValue={siteTheme} initialLocale={locale}>
+            <Providers activeThemeValue={siteTheme} initialLocale={locale} gaId={gaId}>
               <Toaster position='top-center' />
               {children}
             </Providers>

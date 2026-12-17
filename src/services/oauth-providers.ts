@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
 import { asc, eq } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { oauthProviders } from '@/db/schema';
@@ -154,21 +156,82 @@ export interface OidcDiscoveryResult {
   usePkce: boolean;
 }
 
-export async function discoverOidcEndpoints(inputUrl: string): Promise<OidcDiscoveryResult> {
-  const cleaned = inputUrl.trim().replace(/\/+$/, '');
+export function isPrivateOrReservedIp(rawIp: string): boolean {
+  const ip = rawIp
+    .trim()
+    .toLowerCase()
+    .replace(/^::ffff:/, '');
+  if (net.isIPv4(ip)) {
+    const parts = ip.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
+    if (a === 192 && b === 168) return true; // RFC1918
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // multicast / reserved
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    if (ip === '::' || ip === '::1') return true;
+    if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // ULA
+    if (
+      ip.startsWith('fe8') ||
+      ip.startsWith('fe9') ||
+      ip.startsWith('fea') ||
+      ip.startsWith('feb')
+    ) {
+      return true; // link-local fe80::/10
+    }
+    if (ip.startsWith('ff')) return true; // multicast
+    return false;
+  }
+  return true;
+}
+
+export async function assertSafeDiscoveryUrl(inputUrl: string): Promise<URL> {
   let parsed: URL;
   try {
-    parsed = new URL(cleaned);
+    parsed = new URL(inputUrl);
   } catch {
     throw new Error('Please enter a valid Provider URL (e.g. https://s.eus).');
   }
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Provider URL must start with https:// or http://.');
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Provider URL must use https://.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Provider URL must not contain embedded credentials.');
   }
   const host = parsed.hostname.toLowerCase();
-  if (host === '169.254.169.254' || host.startsWith('169.254.') || host === '0.0.0.0') {
+  if (
+    host === 'localhost' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
     throw new Error('Provider URL host is not allowed.');
   }
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) {
+      throw new Error('Provider URL must not point to a private or reserved IP address.');
+    }
+    return parsed;
+  }
+  const addresses = await dns.lookup(host, { all: true }).catch(() => []);
+  if (addresses.length === 0) {
+    throw new Error(`Could not resolve Provider host "${host}".`);
+  }
+  for (const addr of addresses) {
+    if (isPrivateOrReservedIp(addr.address)) {
+      throw new Error('Provider URL resolves to a private or reserved IP address.');
+    }
+  }
+  return parsed;
+}
+
+export async function discoverOidcEndpoints(inputUrl: string): Promise<OidcDiscoveryResult> {
+  const cleaned = inputUrl.trim().replace(/\/+$/, '');
+  const parsed = await assertSafeDiscoveryUrl(cleaned);
 
   const discoveryUrl = parsed.pathname.endsWith('/.well-known/openid-configuration')
     ? cleaned
@@ -179,12 +242,17 @@ export async function discoverOidcEndpoints(inputUrl: string): Promise<OidcDisco
   try {
     const res = await fetch(discoveryUrl, {
       headers: { Accept: 'application/json' },
+      redirect: 'error',
       signal: controller.signal
     });
     if (!res.ok) {
       throw new Error(`Discovery endpoint returned HTTP ${res.status} (${discoveryUrl})`);
     }
-    const doc = (await res.json()) as {
+    const rawText = await res.text();
+    if (rawText.length > 65_536) {
+      throw new Error('Discovery document exceeded maximum allowed size (64KB).');
+    }
+    const doc = JSON.parse(rawText) as {
       issuer?: string;
       authorization_endpoint?: string;
       token_endpoint?: string;

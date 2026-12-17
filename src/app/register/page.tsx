@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/db';
@@ -9,6 +10,10 @@ import { isUserGithubVerificationSatisfied } from '@/core/auth/oauth';
 import { listUserContacts } from '@/services/domains';
 
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  title: 'Register Domain',
+  robots: { index: false, follow: false }
+};
 
 export default async function RegisterPage({
   searchParams

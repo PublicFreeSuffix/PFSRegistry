@@ -42,7 +42,9 @@ export default async function HomePage() {
     <NarrowShell site={site} user={user}>
       <script
         type='application/ld+json'
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(siteJsonLd).replace(/</g, '\\u003c')
+        }}
       />
       <DomainSearchClient
         suffixes={suffixes}

@@ -109,7 +109,9 @@ export function VerifyGithubClient({
               type='button'
               className='w-full gap-2'
               onClick={() => {
-                window.location.href = '/api/auth/oauth/github?mode=verify';
+                const ghSlug =
+                  site.oauthProviderList?.find((p) => p.kind === 'github')?.slug || 'github';
+                window.location.href = `/api/auth/oauth/${encodeURIComponent(ghSlug)}?mode=verify`;
               }}
             >
               <Github className='h-4 w-4' />

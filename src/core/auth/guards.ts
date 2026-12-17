@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import type { User } from '@/db/schema';
 import { RegistryDriverError } from '@/core/drivers/registry';
+import { isUserGithubVerificationSatisfied } from './oauth';
 import { getCurrentSessionUser } from './session';
 
 export class ApiError extends Error {
@@ -23,6 +24,13 @@ export async function requireUser(_req?: Request): Promise<User> {
   }
   if (user.bannedAt) {
     throw new ApiError('Your account has been suspended', 403, 'account_banned');
+  }
+  if (!isUserGithubVerificationSatisfied(user)) {
+    throw new ApiError(
+      'GitHub developer verification is required before using this service',
+      403,
+      'github_verification_required'
+    );
   }
   return user;
 }

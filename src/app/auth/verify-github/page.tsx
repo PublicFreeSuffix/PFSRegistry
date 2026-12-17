@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { eq } from 'drizzle-orm';
@@ -13,6 +14,10 @@ import {
 } from '@/core/auth/oauth';
 
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  title: 'GitHub Developer Verification',
+  robots: { index: false, follow: false }
+};
 
 export default async function VerifyGithubPage() {
   const { site, user } = await getPageContext();

@@ -4,11 +4,17 @@ const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 
+let warnedDefaultSecret = false;
+
 function deriveKey(): Buffer {
-  const secret =
-    process.env.APP_SECRET ||
-    process.env.SESSION_SECRET ||
-    'dev-insecure-default-change-me-in-production-32bytes!';
+  const configured = process.env.APP_SECRET || process.env.SESSION_SECRET;
+  if (!configured && process.env.NODE_ENV === 'production' && !warnedDefaultSecret) {
+    warnedDefaultSecret = true;
+    console.warn(
+      '[security] APP_SECRET / SESSION_SECRET is not set in production! Set a 32+ byte random secret immediately.'
+    );
+  }
+  const secret = configured || 'dev-insecure-default-change-me-in-production-32bytes!';
   return crypto.createHash('sha256').update(secret).digest();
 }
 
@@ -23,10 +29,7 @@ export function encryptSecret(plaintext: string): string {
   const cipher = crypto.createCipheriv(ALGORITHM, key, iv, {
     authTagLength: AUTH_TAG_LENGTH
   });
-  const encrypted = Buffer.concat([
-    cipher.update(plaintext, 'utf8'),
-    cipher.final()
-  ]);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const authTag = cipher.getAuthTag();
   return Buffer.concat([iv, authTag, encrypted]).toString('base64');
 }
@@ -48,10 +51,7 @@ export function decryptSecret(encoded: string): string {
     authTagLength: AUTH_TAG_LENGTH
   });
   decipher.setAuthTag(authTag);
-  return Buffer.concat([
-    decipher.update(ciphertext),
-    decipher.final()
-  ]).toString('utf8');
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }
 
 export function sha256Hex(input: string): string {
