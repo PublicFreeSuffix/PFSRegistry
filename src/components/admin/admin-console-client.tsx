@@ -874,11 +874,11 @@ export function AdminConsoleClient() {
                   <div className='space-y-1 border-t pt-3'>
                     <Label className='flex items-center gap-1.5 text-xs'>
                       <BarChart3 className='h-3.5 w-3.5' />
-                      Google Analytics Measurement ID (GA4, optional)
+                      Google Tag / GA4 Measurement ID (optional)
                     </Label>
                     <Input
                       className='max-w-sm font-mono text-xs'
-                      placeholder='G-XXXXXXXXXX'
+                      placeholder='G-XXXXXXXXXX / GTM-XXXXXXX'
                       value={settings.gaId ?? ''}
                       onChange={(e) => setSettings({ ...settings, gaId: e.target.value.trim() })}
                     />

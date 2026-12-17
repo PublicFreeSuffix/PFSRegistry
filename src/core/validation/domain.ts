@@ -174,6 +174,13 @@ export const setupWizardSchema = z.object({
     .default([])
 });
 
+/**
+ * Google tag ID accepted by gtag.js: G- (GA4), GT- (Google tag), GTM- (Tag Manager container),
+ * AW- (Google Ads) and UA- (legacy Universal Analytics). Keep in sync with
+ * src/components/analytics/google-analytics.tsx (VALID_GA_ID).
+ */
+export const GA_TAG_ID_RE = /^(?:GTM|G|GT|AW|UA)-[A-Z0-9-]+$/i;
+
 export const adminSettingsUpdateSchema = z.object({
   appPublicUrl: safeHttpUrlSchema.optional(),
   brandName: z.string().trim().min(1).max(80).optional(),
@@ -190,8 +197,8 @@ export const adminSettingsUpdateSchema = z.object({
     .trim()
     .max(40)
     .refine(
-      (v) => !v || /^(G|AW|GT|UA)-[A-Z0-9-]+$/i.test(v),
-      'Valid Google Analytics ID (e.g. G-XXXXXXXXXX) is required'
+      (v) => !v || GA_TAG_ID_RE.test(v),
+      'Valid Google tag ID (e.g. G-XXXXXXXXXX or GTM-XXXXXXX) is required'
     )
     .optional(),
   pfsApiBaseUrl: safeHttpUrlSchema.optional(),

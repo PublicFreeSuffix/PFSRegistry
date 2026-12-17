@@ -4,7 +4,9 @@ import React from 'react';
 import Script from 'next/script';
 import { useCookieConsent } from '@/components/legal/cookie-consent';
 
-const VALID_GA_ID = /^(G|AW|GT|UA)-[A-Z0-9-]+$/i;
+// Accepts G- (GA4), GT- (Google tag), GTM- (Tag Manager container), AW- (Google Ads) and
+// UA- (legacy). Keep in sync with GA_TAG_ID_RE in src/core/validation/domain.ts.
+const VALID_GA_ID = /^(?:GTM|G|GT|AW|UA)-[A-Z0-9-]+$/i;
 
 /**
  * GDPR-compliant Google Analytics 4 loader.
