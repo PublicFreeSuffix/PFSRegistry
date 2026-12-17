@@ -1,22 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  Ban,
-  CheckCircle2,
-  Mail,
-  RefreshCw,
-  Save,
-  Search,
-  ShieldAlert,
-  ShieldCheck
-} from 'lucide-react';
+import { Globe, Layers, Mail, Save, ShieldAlert, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -29,54 +19,9 @@ import {
 } from '@/components/ui/dialog';
 import { useI18n } from '@/components/i18n/i18n-provider';
 import { AdminLogsTable } from './admin-logs-table';
-
-interface AdminUserRow {
-  id: string;
-  email: string;
-  name: string;
-  role: 'user' | 'admin';
-  domainQuota: number;
-  domainCount: number;
-  referralCount: number;
-  inviteCode: string;
-  banned: boolean;
-  banReason: string | null;
-  lastLoginIp: string | null;
-  createdAt: string;
-}
-
-interface AdminDomainRow {
-  id: string;
-  fqdnUnicode: string;
-  status: 'active' | 'suspended' | 'expired' | 'released';
-  nameservers: string[];
-  expiresAt: string;
-  ownerEmail: string;
-  ownerName: string;
-  ownerBanned: boolean;
-  suspendReason: string | null;
-}
-
-interface AdminSuffixRow {
-  id: string;
-  upstreamSuffixId: string;
-  suffix: string;
-  suffixUnicode: string;
-  source: 'official' | 'byos';
-  visibility: 'shared' | 'private';
-  enabled: boolean;
-  maxPerUser: number | null;
-  domainCount: number;
-}
-
-interface AdminSuffixGrantRow {
-  id: string;
-  userId: string;
-  userEmail: string;
-  userName: string;
-  banned: boolean;
-  createdAt: string;
-}
+import { AdminUsersTable, type AdminUserRow } from './admin-users-table';
+import { AdminDomainsTable, type AdminDomainRow } from './admin-domains-table';
+import { AdminSuffixesTable, type AdminSuffixRow } from './admin-suffixes-table';
 
 interface AdminSettingsData {
   brandName: string;
@@ -110,29 +55,20 @@ interface AdminSettingsData {
   suspendedNameservers: string;
 }
 
-interface LogEntry {
-  id: string;
-  createdAt: string;
-  action?: string;
-  ipAddress?: string | null;
-  recipient?: string;
-  template?: string;
-  event?: string;
-  summary?: string | null;
-  status?: string;
-  error?: string | null;
-}
-
 export function AdminConsoleClient() {
   const { dict } = useI18n();
   const [tab, setTab] = useState('users');
 
-  const [users, setUsers] = useState<AdminUserRow[]>([]);
-  const [userSearch, setUserSearch] = useState('');
-
-  const [domains, setDomains] = useState<AdminDomainRow[]>([]);
-  const [domainSearch, setDomainSearch] = useState('');
+  const [usersRefreshKey, setUsersRefreshKey] = useState(0);
+  const [domainsRefreshKey, setDomainsRefreshKey] = useState(0);
   const [syncingDomains, setSyncingDomains] = useState(false);
+
+  const [kpi, setKpi] = useState({
+    totalUsers: 0,
+    bannedUsers: 0,
+    activeDomains: 0,
+    suspendedDomains: 0
+  });
 
   const [suffixes, setSuffixes] = useState<AdminSuffixRow[]>([]);
   const [syncingSuffixes, setSyncingSuffixes] = useState(false);
@@ -163,25 +99,8 @@ export function AdminConsoleClient() {
   const [testEmailTo, setTestEmailTo] = useState('');
   const [sendingTestEmail, setSendingTestEmail] = useState(false);
 
-  const [auditLogs, setAuditLogs] = useState<LogEntry[]>([]);
-  const [emailLogs, setEmailLogs] = useState<LogEntry[]>([]);
-  const [webhookLogs, setWebhookLogs] = useState<LogEntry[]>([]);
-
-  const loadUsers = useCallback(async (q = '') => {
-    const res = await fetch(`/api/admin/users?q=${encodeURIComponent(q)}`);
-    if (res.ok) {
-      const data = (await res.json()) as { users: AdminUserRow[] };
-      setUsers(data.users);
-    }
-  }, []);
-
-  const loadDomains = useCallback(async (q = '') => {
-    const res = await fetch(`/api/admin/domains?q=${encodeURIComponent(q)}`);
-    if (res.ok) {
-      const data = (await res.json()) as { domains: AdminDomainRow[] };
-      setDomains(data.domains);
-    }
-  }, []);
+  const refreshUsers = useCallback(() => setUsersRefreshKey((k) => k + 1), []);
+  const refreshDomains = useCallback(() => setDomainsRefreshKey((k) => k + 1), []);
 
   const loadSuffixes = useCallback(async () => {
     const res = await fetch('/api/admin/suffixes');
@@ -199,27 +118,26 @@ export function AdminConsoleClient() {
     }
   }, []);
 
-  const loadLogs = useCallback(async () => {
-    const res = await fetch('/api/admin/logs');
-    if (res.ok) {
-      const data = (await res.json()) as {
-        auditLogs: LogEntry[];
-        emailLogs: LogEntry[];
-        webhookDeliveries?: LogEntry[];
-      };
-      setAuditLogs(data.auditLogs);
-      setEmailLogs(data.emailLogs);
-      setWebhookLogs(data.webhookDeliveries ?? []);
-    }
-  }, []);
+  // Preload KPI strip counts & suffixes on mount
+  useEffect(() => {
+    void loadSuffixes();
+    void fetch('/api/admin/domains?pageSize=5')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { activeCount?: number; suspendedCount?: number } | null) => {
+        if (!data) return;
+        setKpi((prev) => ({
+          ...prev,
+          activeDomains: data.activeCount ?? prev.activeDomains,
+          suspendedDomains: data.suspendedCount ?? prev.suspendedDomains
+        }));
+      })
+      .catch(() => {});
+  }, [loadSuffixes]);
 
   useEffect(() => {
-    if (tab === 'users') void loadUsers(userSearch);
-    if (tab === 'domains') void loadDomains(domainSearch);
     if (tab === 'suffixes') void loadSuffixes();
     if (tab === 'settings') void loadSettings();
-    if (tab === 'logs') void loadLogs();
-  }, [tab, loadUsers, loadDomains, loadSuffixes, loadSettings, loadLogs, userSearch, domainSearch]);
+  }, [tab, loadSuffixes, loadSettings]);
 
   const handleBanToggle = async (u: AdminUserRow) => {
     if (!u.banned) {
@@ -236,7 +154,7 @@ export function AdminConsoleClient() {
       toast.error('Failed to unban user');
     } else {
       toast.success('User unbanned');
-      void loadUsers(userSearch);
+      refreshUsers();
     }
   };
 
@@ -255,7 +173,8 @@ export function AdminConsoleClient() {
       } else {
         toast.success(`User banned (${data.suspendedDomainsCount ?? 0} domains suspended)`);
         setBanTarget(null);
-        void loadUsers(userSearch);
+        refreshUsers();
+        refreshDomains();
       }
     } finally {
       setDialogBusy(false);
@@ -284,7 +203,7 @@ export function AdminConsoleClient() {
       if (res.ok) {
         toast.success('Quota updated');
         setQuotaTarget(null);
-        void loadUsers(userSearch);
+        refreshUsers();
       } else {
         toast.error('Failed to update quota');
       }
@@ -306,7 +225,7 @@ export function AdminConsoleClient() {
     });
     if (res.ok) {
       toast.success(`Domain ${status}`);
-      void loadDomains(domainSearch);
+      refreshDomains();
     } else {
       toast.error('Failed to update domain');
     }
@@ -327,7 +246,7 @@ export function AdminConsoleClient() {
       if (res.ok) {
         toast.success('Domain suspended');
         setSuspendTarget(null);
-        void loadDomains(domainSearch);
+        refreshDomains();
       } else {
         toast.error('Failed to suspend domain');
       }
@@ -369,7 +288,7 @@ export function AdminConsoleClient() {
         toast.success(
           `Synced ${data.total ?? 0} domain(s): ${data.updated ?? 0} updated, ${data.failed ?? 0} failed`
         );
-        void loadDomains(domainSearch);
+        refreshDomains();
       }
     } finally {
       setSyncingDomains(false);
@@ -603,9 +522,77 @@ export function AdminConsoleClient() {
     }
   };
 
+  const handleUserStats = useCallback((s: { totalUsers: number; bannedCount: number }) => {
+    setKpi((prev) => ({ ...prev, totalUsers: s.totalUsers, bannedUsers: s.bannedCount }));
+  }, []);
+
+  const handleDomainStats = useCallback((s: { activeCount: number; suspendedCount: number }) => {
+    setKpi((prev) => ({
+      ...prev,
+      activeDomains: s.activeCount,
+      suspendedDomains: s.suspendedCount
+    }));
+  }, []);
+
   return (
-    <div className='space-y-4'>
-      <h1 className='text-lg font-bold tracking-tight'>{dict.admin.title}</h1>
+    <div className='space-y-5'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <h1 className='text-lg font-bold tracking-tight'>{dict.admin.title}</h1>
+      </div>
+
+      {/* Overview KPI Strip */}
+      <div className='grid grid-cols-2 gap-3 sm:grid-cols-4'>
+        <Card>
+          <CardContent className='flex items-center justify-between p-3.5'>
+            <div>
+              <div className='text-muted-foreground text-[11px] font-medium'>Total Users</div>
+              <div className='font-mono text-xl font-bold'>{kpi.totalUsers}</div>
+            </div>
+            <span className='bg-primary/10 text-primary flex h-8 w-8 items-center justify-center rounded-lg'>
+              <Users className='h-4 w-4' />
+            </span>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className='flex items-center justify-between p-3.5'>
+            <div>
+              <div className='text-muted-foreground text-[11px] font-medium'>Active Domains</div>
+              <div className='font-mono text-xl font-bold'>{kpi.activeDomains}</div>
+            </div>
+            <span className='bg-primary/10 text-primary flex h-8 w-8 items-center justify-center rounded-lg'>
+              <Globe className='h-4 w-4' />
+            </span>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className='flex items-center justify-between p-3.5'>
+            <div>
+              <div className='text-muted-foreground text-[11px] font-medium'>Enabled Suffixes</div>
+              <div className='font-mono text-xl font-bold'>
+                {suffixes.filter((s) => s.enabled).length} / {suffixes.length}
+              </div>
+            </div>
+            <span className='bg-primary/10 text-primary flex h-8 w-8 items-center justify-center rounded-lg'>
+              <Layers className='h-4 w-4' />
+            </span>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className='flex items-center justify-between p-3.5'>
+            <div>
+              <div className='text-muted-foreground text-[11px] font-medium'>
+                Suspended / Banned
+              </div>
+              <div className='font-mono text-xl font-bold'>
+                {kpi.suspendedDomains} / {kpi.bannedUsers}
+              </div>
+            </div>
+            <span className='bg-destructive/10 text-destructive flex h-8 w-8 items-center justify-center rounded-lg'>
+              <ShieldAlert className='h-4 w-4' />
+            </span>
+          </CardContent>
+        </Card>
+      </div>
 
       <Tabs value={tab} onValueChange={setTab} className='space-y-4'>
         <TabsList className='grid w-full grid-cols-5'>
@@ -628,222 +615,37 @@ export function AdminConsoleClient() {
 
         {/* USERS TAB */}
         <TabsContent value='users' className='space-y-3'>
-          <div className='relative'>
-            <Search className='text-muted-foreground absolute top-2.5 left-3 h-4 w-4' />
-            <Input
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-              placeholder={dict.common.search}
-              className='pl-9 text-xs'
-            />
-          </div>
-
-          <div className='space-y-2'>
-            {users.map((u) => (
-              <Card key={u.id}>
-                <CardContent className='flex flex-col justify-between gap-3 p-3.5 sm:flex-row sm:items-center'>
-                  <div className='min-w-0 space-y-1'>
-                    <div className='flex flex-wrap items-center gap-1.5'>
-                      <span className='truncate text-sm font-semibold'>{u.name}</span>
-                      <Badge variant='outline' className='text-[10px]'>
-                        {u.role}
-                      </Badge>
-                      {u.banned && (
-                        <Badge variant='destructive' className='text-[10px]'>
-                          Banned
-                        </Badge>
-                      )}
-                    </div>
-                    <div className='text-muted-foreground truncate text-xs'>{u.email}</div>
-                    <div className='text-muted-foreground flex flex-wrap gap-3 text-[11px]'>
-                      <span>
-                        Domains: {u.domainCount}/{u.domainQuota}
-                      </span>
-                      <span>Invites: {u.referralCount}</span>
-                      {u.lastLoginIp && <span className='font-mono'>IP: {u.lastLoginIp}</span>}
-                    </div>
-                  </div>
-                  <div className='flex shrink-0 items-center gap-1.5'>
-                    <Button
-                      size='sm'
-                      variant='outline'
-                      className='h-7 px-2 text-xs'
-                      onClick={() => void handleAdjustQuota(u)}
-                    >
-                      {dict.admin.adjustQuota}
-                    </Button>
-                    {u.role !== 'admin' && (
-                      <Button
-                        size='sm'
-                        variant={u.banned ? 'outline' : 'destructive'}
-                        className='h-7 gap-1 px-2 text-xs'
-                        onClick={() => void handleBanToggle(u)}
-                      >
-                        {u.banned ? (
-                          <>
-                            <ShieldCheck className='h-3.5 w-3.5' />
-                            {dict.admin.unbanUser}
-                          </>
-                        ) : (
-                          <>
-                            <Ban className='h-3.5 w-3.5' />
-                            {dict.admin.banUser}
-                          </>
-                        )}
-                      </Button>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          <AdminUsersTable
+            refreshKey={usersRefreshKey}
+            onStats={handleUserStats}
+            onAdjustQuota={(u) => handleAdjustQuota(u)}
+            onBanToggle={(u) => void handleBanToggle(u)}
+          />
         </TabsContent>
 
         {/* DOMAINS TAB */}
         <TabsContent value='domains' className='space-y-3'>
-          <div className='flex gap-2'>
-            <div className='relative flex-1'>
-              <Search className='text-muted-foreground absolute top-2.5 left-3 h-4 w-4' />
-              <Input
-                value={domainSearch}
-                onChange={(e) => setDomainSearch(e.target.value)}
-                placeholder={dict.common.search}
-                className='pl-9 text-xs'
-              />
-            </div>
-            <Button
-              size='sm'
-              variant='outline'
-              onClick={() => void handleSyncAllDomains()}
-              disabled={syncingDomains}
-              className='shrink-0 gap-1.5 text-xs'
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncingDomains ? 'animate-spin' : ''}`} />
-              {dict.domains.syncBtn}
-            </Button>
-          </div>
-
-          <div className='space-y-2'>
-            {domains.length === 0 ? (
-              <p className='text-muted-foreground py-8 text-center text-xs'>{dict.common.noData}</p>
-            ) : (
-              domains.map((d) => (
-                <Card key={d.id}>
-                  <CardContent className='flex flex-col justify-between gap-3 p-3.5 sm:flex-row sm:items-center'>
-                    <div className='min-w-0 space-y-1'>
-                      <div className='flex flex-wrap items-center gap-1.5'>
-                        <span className='font-mono text-sm font-semibold'>{d.fqdnUnicode}</span>
-                        <Badge
-                          variant={d.status === 'suspended' ? 'destructive' : 'secondary'}
-                          className='text-[10px]'
-                        >
-                          {d.status}
-                        </Badge>
-                      </div>
-                      <div className='text-muted-foreground text-xs'>
-                        {d.ownerName} ({d.ownerEmail})
-                      </div>
-                      <div className='text-muted-foreground font-mono text-[11px]'>
-                        NS: {d.nameservers.join(', ')}
-                      </div>
-                    </div>
-                    <div className='flex shrink-0 gap-1.5'>
-                      {d.status === 'suspended' ? (
-                        <Button
-                          size='sm'
-                          variant='outline'
-                          className='h-7 gap-1 px-2 text-xs'
-                          onClick={() => void handleDomainStatus(d, 'active')}
-                        >
-                          <CheckCircle2 className='h-3.5 w-3.5' />
-                          {dict.admin.activateDomain}
-                        </Button>
-                      ) : (
-                        <Button
-                          size='sm'
-                          variant='destructive'
-                          className='h-7 gap-1 px-2 text-xs'
-                          onClick={() => void handleDomainStatus(d, 'suspended')}
-                        >
-                          <ShieldAlert className='h-3.5 w-3.5' />
-                          {dict.admin.suspendDomain}
-                        </Button>
-                      )}
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
-            )}
-          </div>
+          <AdminDomainsTable
+            refreshKey={domainsRefreshKey}
+            syncingDomains={syncingDomains}
+            onStats={handleDomainStats}
+            onSyncAll={() => void handleSyncAllDomains()}
+            onDomainStatus={(d, st) => void handleDomainStatus(d, st)}
+          />
         </TabsContent>
 
         {/* SUFFIXES TAB */}
         <TabsContent value='suffixes' className='space-y-3'>
-          <div className='flex justify-end'>
-            <Button
-              size='sm'
-              variant='outline'
-              onClick={() => void handleSyncSuffixes()}
-              disabled={syncingSuffixes}
-              className='gap-1.5 text-xs'
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncingSuffixes ? 'animate-spin' : ''}`} />
-              {dict.admin.importSuffixes}
-            </Button>
-          </div>
-
-          <div className='space-y-2'>
-            {suffixes.map((s) => (
-              <Card key={s.id}>
-                <CardContent className='flex flex-col gap-3 p-3.5'>
-                  <div className='flex flex-wrap items-center justify-between gap-3'>
-                    <div className='flex items-center gap-2.5'>
-                      <Switch
-                        checked={s.enabled}
-                        onCheckedChange={(checked) =>
-                          void handleUpdateSuffix(s, { enabled: checked })
-                        }
-                      />
-                      <div>
-                        <div className='flex items-center gap-1.5'>
-                          <span className='font-mono text-sm font-semibold'>
-                            .{s.suffixUnicode}
-                          </span>
-                          <Badge variant='outline' className='text-[10px]'>
-                            {s.source}
-                          </Badge>
-                          {s.visibility === 'private' && (
-                            <Badge variant='secondary' className='text-[10px]'>
-                              {dict.admin.suffixPrivate}
-                            </Badge>
-                          )}
-                        </div>
-                        <div className='text-muted-foreground text-[11px]'>
-                          Registered: {s.domainCount}
-                        </div>
-                      </div>
-                    </div>
-                    <div className='flex items-center gap-2'>
-                      <span className='text-muted-foreground text-xs'>
-                        {dict.setup.maxPerUser}:
-                      </span>
-                      <Button
-                        size='sm'
-                        variant='outline'
-                        className='h-7 px-2.5 font-mono text-xs'
-                        onClick={() => {
-                          setSuffixQuotaTarget(s);
-                          setSuffixQuotaInput(s.maxPerUser ? String(s.maxPerUser) : '');
-                        }}
-                      >
-                        {s.maxPerUser ?? dict.common.unlimited}
-                      </Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          <AdminSuffixesTable
+            suffixes={suffixes}
+            syncing={syncingSuffixes}
+            onSync={() => void handleSyncSuffixes()}
+            onToggleEnabled={(s, checked) => void handleUpdateSuffix(s, { enabled: checked })}
+            onEditQuota={(s) => {
+              setSuffixQuotaTarget(s);
+              setSuffixQuotaInput(s.maxPerUser ? String(s.maxPerUser) : '');
+            }}
+          />
         </TabsContent>
 
         {/* SETTINGS TAB */}

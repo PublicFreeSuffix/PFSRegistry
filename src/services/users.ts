@@ -39,7 +39,9 @@ export function listUsersForAdmin(query?: string) {
         (u) =>
           u.email.toLowerCase().includes(q) ||
           u.name.toLowerCase().includes(q) ||
-          u.inviteCode.toLowerCase().includes(q)
+          u.inviteCode.toLowerCase().includes(q) ||
+          (u.githubUsername?.toLowerCase().includes(q) ?? false) ||
+          (u.lastLoginIp?.toLowerCase().includes(q) ?? false)
       )
     : allUsers;
 
@@ -53,6 +55,8 @@ export function listUsersForAdmin(query?: string) {
     domainCount: domainMap.get(u.id) ?? 0,
     referralCount: referralMap.get(u.id) ?? 0,
     inviteCode: u.inviteCode,
+    githubVerified: Boolean(u.githubVerifiedAt),
+    githubUsername: u.githubUsername,
     banned: Boolean(u.bannedAt),
     bannedAt: u.bannedAt ? u.bannedAt.toISOString() : null,
     banReason: u.banReason,
