@@ -26,11 +26,9 @@ export default async function OpenGraphImage() {
         padding: '64px 72px',
         background: 'linear-gradient(135deg, #09090b 0%, #111827 55%, #18181b 100%)',
         color: '#fafafa',
-        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
-        position: 'relative'
+        fontFamily: 'sans-serif'
       }}
     >
-      {/* Top brand badge */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
         <div
           style={{
@@ -48,51 +46,46 @@ export default async function OpenGraphImage() {
         >
           {brandName.charAt(0).toUpperCase()}
         </div>
-        <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' }}>{brandName}</div>
+        <div style={{ display: 'flex', fontSize: 28, fontWeight: 700 }}>{brandName}</div>
       </div>
 
-      {/* Center headline */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
         <div
           style={{
+            display: 'flex',
+            flexDirection: 'column',
             fontSize: 64,
             fontWeight: 800,
-            lineHeight: 1.08,
-            letterSpacing: '-0.03em'
+            lineHeight: 1.08
           }}
         >
-          Free Domain Name
-          <br />
-          For Everyone.
+          <span>Free Domain Name</span>
+          <span>For Everyone.</span>
         </div>
-        <div style={{ fontSize: 26, color: '#a1a1aa', maxWidth: 880, lineHeight: 1.4 }}>
-          Instant availability check · 1–3 Year Free Registration · Custom Nameserver (NS)
-          Delegation · Zero Ads
+        <div style={{ display: 'flex', fontSize: 24, color: '#a1a1aa', maxWidth: 880 }}>
+          Instant availability check · 1–3 Year Free Registration · Custom NS Delegation · Zero Ads
         </div>
       </div>
 
-      {/* Bottom feature pills */}
       <div style={{ display: 'flex', gap: 14 }}>
-        {[
-          'Custom NS / Cloudflare',
-          'IPv6 & Let’s Encrypt',
-          'Free Renewals',
-          'Community Governed'
-        ].map((pill) => (
-          <div
-            key={pill}
-            style={{
-              padding: '10px 18px',
-              borderRadius: 999,
-              border: '1px solid rgba(255,255,255,0.16)',
-              background: 'rgba(255,255,255,0.06)',
-              fontSize: 18,
-              color: '#e4e4e7'
-            }}
-          >
-            {pill}
-          </div>
-        ))}
+        {['Custom NS / Cloudflare', 'IPv6 & SSL', 'Free Renewals', 'Community Governed'].map(
+          (pill) => (
+            <div
+              key={pill}
+              style={{
+                display: 'flex',
+                padding: '10px 18px',
+                borderRadius: 999,
+                border: '1px solid rgba(255,255,255,0.18)',
+                background: 'rgba(255,255,255,0.06)',
+                fontSize: 18,
+                color: '#e4e4e7'
+              }}
+            >
+              {pill}
+            </div>
+          )
+        )}
       </div>
     </div>,
     { ...size }

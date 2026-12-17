@@ -1,73 +1,63 @@
-# ============================================
-# Stage 1: Install dependencies
-# ============================================
+# ==============================================================================
+# PFSRegistry — Production Multi-Stage Dockerfile (Node.js 22 + pnpm + SQLite)
+# ==============================================================================
 
 ARG NODE_VERSION=22-slim
 
-FROM node:${NODE_VERSION} AS dependencies
-
+# Stage 1: Install dependencies & compile native addons (better-sqlite3)
+FROM node:${NODE_VERSION} AS deps
 WORKDIR /app
 
-# Install bun to use bun.lock for dependency resolution
-RUN npm install -g bun
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
 
-# Copy package-related files to leverage Docker cache
-COPY package.json bun.lock* ./
+RUN corepack enable && corepack prepare pnpm@latest --activate
 
-# Install dependencies with frozen lockfile for reproducible builds
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun install --no-save --frozen-lockfile
+COPY package.json ./
+RUN pnpm install --no-frozen-lockfile
 
-# ============================================
-# Stage 2: Build the Next.js application
-# ============================================
-
+# Stage 2: Build Next.js standalone bundle
 FROM node:${NODE_VERSION} AS builder
-
 WORKDIR /app
 
-COPY --from=dependencies /app/node_modules ./node_modules
+RUN corepack enable && corepack prepare pnpm@latest --activate
+
+COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
-
-# Build-time env vars — override these with --build-arg or in compose.yml
-ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-ARG NEXT_PUBLIC_CLERK_SIGN_IN_URL=/auth/sign-in
-ARG NEXT_PUBLIC_CLERK_SIGN_UP_URL=/auth/sign-up
-ARG NEXT_PUBLIC_SENTRY_DISABLED=true
-
 ENV BUILD_STANDALONE=true
 
-RUN npm run build
+RUN pnpm build
 
-# ============================================
-# Stage 3: Production runner
-# ============================================
-
+# Stage 3: Minimal production runtime
 FROM node:${NODE_VERSION} AS runner
-
 WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+  && rm -rf /var/lib/apt/lists/*
 
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV DATABASE_URL=/app/data/pfs-registry.db
 
-# Copy public assets
+RUN mkdir -p /app/data /app/.next && chown -R node:node /app/data /app/.next
+
 COPY --from=builder --chown=node:node /app/public ./public
-
-# Create .next dir with correct permissions for prerender cache
-RUN mkdir .next && chown node:node .next
-
-# Copy standalone output and static files
+COPY --from=builder --chown=node:node /app/drizzle ./drizzle
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 
-# Run as non-root user
 USER node
 
 EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD curl -fsS http://127.0.0.1:3000/api/health || exit 1
 
 CMD ["node", "server.js"]

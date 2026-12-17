@@ -28,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function FaqPage() {
-  const { site, user } = await getPageContext();
+  const { site, user } = await getPageContext({ allowIncompleteSetup: true });
   const vars = {
     brandName: site.brandName,
     initialQuota: site.initialUserQuota,

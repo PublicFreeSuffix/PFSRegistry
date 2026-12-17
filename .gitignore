@@ -55,3 +55,7 @@ next-env.d.ts
 *.db
 *.db-wal
 *.db-shm
+
+# Local IDE / Agent artifacts
+.wbapp_*
+.workbuddy/
