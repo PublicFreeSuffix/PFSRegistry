@@ -665,13 +665,17 @@ export function AdminConsoleClient() {
                     />
                   </div>
                   <div className='space-y-1'>
-                    <Label className='text-xs'>Legal / Abuse Contact Email</Label>
+                    <Label className='text-xs'>Admin Contact / Abuse / Legal Email</Label>
                     <Input
                       type='email'
-                      placeholder='legal@example.org'
+                      placeholder='admin@yourdomain.com'
                       value={settings.contactEmail ?? ''}
                       onChange={(e) => setSettings({ ...settings, contactEmail: e.target.value })}
                     />
+                    <p className='text-muted-foreground text-[11px]'>
+                      Receives abuse reports, contact inquiries, legal notices, and email replies.
+                      Defaults to the administrator account email if left blank.
+                    </p>
                   </div>
                   <div className='space-y-1'>
                     <Label className='text-xs'>{dict.setup.copyrightName}</Label>

@@ -1,5 +1,10 @@
 import nodemailer from 'nodemailer';
-import { getSetting, getSettingBool, getSettingInt } from '@/services/settings';
+import {
+  getResolvedContactEmail,
+  getSetting,
+  getSettingBool,
+  getSettingInt
+} from '@/services/settings';
 import type { MailDriver, MailMessage, MailSendResult } from './types';
 
 export class SmtpMailDriver implements MailDriver {
@@ -32,8 +37,10 @@ export class SmtpMailDriver implements MailDriver {
         socketTimeout: 15_000
       });
 
+      const replyTo = getResolvedContactEmail();
       const info = await transporter.sendMail({
         from: fromName ? `"${fromName.replace(/"/g, '')}" <${fromEmail}>` : fromEmail,
+        ...(replyTo ? { replyTo } : {}),
         to: message.to,
         subject: message.subject,
         html: message.html,

@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { settings } from '@/db/schema';
+import { settings, users } from '@/db/schema';
 import { decryptSecret, encryptSecret, maskSecret } from '@/core/crypto/secrets';
 
 export const ENCRYPTED_SETTING_KEYS = new Set<string>([
@@ -134,6 +134,37 @@ export interface PublicSiteConfig {
   githubMinAgeMonths: number;
 }
 
+export function getPrimaryAdminEmail(): string {
+  try {
+    const db = getDb();
+    const admin = db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.role, 'admin'))
+      .orderBy(asc(users.createdAt))
+      .limit(1)
+      .get();
+    return admin?.email?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Resolves the authoritative administrator contact email used for abuse reports,
+ * contact pages, legal/DMCA notices, and Reply-To headers.
+ * Priority: explicit `brand.contactEmail` -> primary admin account email -> `smtp.fromEmail` -> `SUPPORT_EMAIL`.
+ */
+export function getResolvedContactEmail(): string {
+  return (
+    getSetting('brand.contactEmail').trim() ||
+    getPrimaryAdminEmail() ||
+    getSetting('smtp.fromEmail').trim() ||
+    process.env.SUPPORT_EMAIL?.trim() ||
+    ''
+  );
+}
+
 export function getPublicSiteConfig(): PublicSiteConfig {
   const githubId = getSetting('oauth.github.clientId') || process.env.GITHUB_CLIENT_ID || '';
   const githubSecret =
@@ -142,11 +173,7 @@ export function getPublicSiteConfig(): PublicSiteConfig {
   const googleSecret =
     getSetting('oauth.google.clientSecret') || process.env.GOOGLE_CLIENT_SECRET || '';
 
-  const contactEmail =
-    getSetting('brand.contactEmail') ||
-    getSetting('smtp.fromEmail') ||
-    process.env.SUPPORT_EMAIL ||
-    '';
+  const contactEmail = getResolvedContactEmail();
 
   return {
     setupCompleted: isSetupCompleted(),
@@ -179,7 +206,7 @@ export function getAdminSettingsSnapshot() {
   return {
     brandName: getSetting('brand.name'),
     copyrightName: getSetting('brand.copyright'),
-    contactEmail: getSetting('brand.contactEmail'),
+    contactEmail: getSetting('brand.contactEmail') || getPrimaryAdminEmail(),
     pfsApiBaseUrl: getSetting('pfs.apiBaseUrl'),
     pfsApiTokenMasked: maskSecret(pfsToken),
     pfsApiTokenConfigured: Boolean(pfsToken),
