@@ -32,6 +32,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   'oauth.github.clientSecret': '',
   'oauth.google.clientId': '',
   'oauth.google.clientSecret': '',
+  'auth.requireGithubVerify': 'false',
+  'auth.githubMinAgeMonths': '0',
   'smtp.host': '',
   'smtp.port': '587',
   'smtp.secure': 'false',
@@ -128,6 +130,8 @@ export interface PublicSiteConfig {
     github: boolean;
     google: boolean;
   };
+  requireGithubVerify: boolean;
+  githubMinAgeMonths: number;
 }
 
 export function getPublicSiteConfig(): PublicSiteConfig {
@@ -159,7 +163,9 @@ export function getPublicSiteConfig(): PublicSiteConfig {
     oauthProviders: {
       github: Boolean(githubId && githubSecret),
       google: Boolean(googleId && googleSecret)
-    }
+    },
+    requireGithubVerify: getSettingBool('auth.requireGithubVerify'),
+    githubMinAgeMonths: getSettingInt('auth.githubMinAgeMonths', 0)
   };
 }
 
@@ -200,6 +206,8 @@ export function getAdminSettingsSnapshot() {
       (getSetting('oauth.google.clientId') || process.env.GOOGLE_CLIENT_ID) &&
       (googleSecret || process.env.GOOGLE_CLIENT_SECRET)
     ),
+    requireGithubVerify: getSettingBool('auth.requireGithubVerify'),
+    githubMinAgeMonths: getSettingInt('auth.githubMinAgeMonths', 0),
     smtpHost: getSetting('smtp.host'),
     smtpPort: getSettingInt('smtp.port', 587),
     smtpSecure: getSettingBool('smtp.secure'),

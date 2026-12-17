@@ -37,6 +37,8 @@ export async function PATCH(req: Request) {
       'links.homepage': body.homepageUrl,
       'oauth.github.clientId': body.oauthGithubClientId,
       'oauth.google.clientId': body.oauthGoogleClientId,
+      'auth.requireGithubVerify': body.requireGithubVerify,
+      'auth.githubMinAgeMonths': body.githubMinAgeMonths,
       'smtp.host': body.smtpHost,
       'smtp.port': body.smtpPort,
       'smtp.secure': body.smtpSecure,

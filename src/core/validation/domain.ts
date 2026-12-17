@@ -199,6 +199,8 @@ export const adminSettingsUpdateSchema = z.object({
   oauthGithubClientSecret: z.string().trim().optional(),
   oauthGoogleClientId: z.string().trim().optional(),
   oauthGoogleClientSecret: z.string().trim().optional(),
+  requireGithubVerify: z.boolean().optional(),
+  githubMinAgeMonths: z.coerce.number().int().min(0).max(120).optional(),
   smtpHost: z.string().trim().optional(),
   smtpPort: z.coerce.number().int().min(1).max(65535).optional(),
   smtpSecure: z.boolean().optional(),

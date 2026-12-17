@@ -28,6 +28,11 @@ export const users = sqliteTable(
     /** Non-null when user is banned; blocks login and cascades domain suspension */
     bannedAt: integer('banned_at', { mode: 'timestamp_ms' }),
     banReason: text('ban_reason'),
+    /** 1:1 GitHub developer verification fields */
+    githubAccountId: text('github_account_id'),
+    githubUsername: text('github_username'),
+    githubCreatedAt: integer('github_created_at', { mode: 'timestamp_ms' }),
+    githubVerifiedAt: integer('github_verified_at', { mode: 'timestamp_ms' }),
     lastLoginIp: text('last_login_ip'),
     lastLoginAt: integer('last_login_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
@@ -35,7 +40,8 @@ export const users = sqliteTable(
   },
   (t) => [
     uniqueIndex('users_email_idx').on(t.email),
-    uniqueIndex('users_invite_code_idx').on(t.inviteCode)
+    uniqueIndex('users_invite_code_idx').on(t.inviteCode),
+    uniqueIndex('users_github_account_id_idx').on(t.githubAccountId)
   ]
 );
 
@@ -57,6 +63,7 @@ export const oauthAccounts = sqliteTable(
   },
   (t) => [
     uniqueIndex('oauth_provider_account_idx').on(t.provider, t.providerAccountId),
+    uniqueIndex('oauth_user_provider_idx').on(t.userId, t.provider),
     index('oauth_user_id_idx').on(t.userId)
   ]
 );

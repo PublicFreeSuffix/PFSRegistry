@@ -12,6 +12,7 @@ import {
 } from '@/db/schema';
 import { getRegistryDriver, RegistryDriverError } from '@/core/drivers/registry';
 import { ApiError } from '@/core/auth/guards';
+import { isUserGithubVerificationSatisfied } from '@/core/auth/oauth';
 import { eventBus } from '@/core/events/bus';
 import { ensureEventListenersRegistered } from '@/core/events/listeners';
 import {
@@ -223,6 +224,13 @@ export async function registerUserDomain(params: {
   ipAddress?: string;
 }) {
   ensureEventListenersRegistered();
+  if (!isUserGithubVerificationSatisfied(params.user)) {
+    throw new ApiError(
+      'GitHub developer account verification is required before registering domains',
+      403,
+      'github_verification_required'
+    );
+  }
   const db = getDb();
 
   const suffixRow = db.select().from(suffixes).where(eq(suffixes.id, params.suffixId)).get();

@@ -28,6 +28,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog';
 import { useI18n } from '@/components/i18n/i18n-provider';
+import { AdminLogsTable } from './admin-logs-table';
 
 interface AdminUserRow {
   id: string;
@@ -97,6 +98,8 @@ interface AdminSettingsData {
   oauthGithubClientSecretMasked: string;
   oauthGoogleClientId: string;
   oauthGoogleClientSecretMasked: string;
+  requireGithubVerify: boolean;
+  githubMinAgeMonths: number;
   smtpHost: string;
   smtpPort: number;
   smtpSecure: boolean;
@@ -445,6 +448,8 @@ export function AdminConsoleClient() {
           oauthGithubClientSecret: secretInputs.oauthGithubClientSecret || undefined,
           oauthGoogleClientId: settings.oauthGoogleClientId,
           oauthGoogleClientSecret: secretInputs.oauthGoogleClientSecret || undefined,
+          requireGithubVerify: settings.requireGithubVerify,
+          githubMinAgeMonths: settings.githubMinAgeMonths,
           smtpHost: settings.smtpHost,
           smtpPort: settings.smtpPort,
           smtpSecure: settings.smtpSecure,
@@ -1170,6 +1175,45 @@ export function AdminConsoleClient() {
                       }
                     />
                   </div>
+
+                  <div className='space-y-3 border-t pt-3 sm:col-span-2'>
+                    <div className='flex items-center justify-between gap-3'>
+                      <div className='space-y-0.5'>
+                        <Label className='text-xs font-medium'>
+                          Require GitHub Developer Verification
+                        </Label>
+                        <p className='text-muted-foreground text-[11px]'>
+                          Users must verify a GitHub account (strict 1:1 binding) before completing
+                          sign-in or registering domains. Non-GitHub sign-ins will be prompted to
+                          verify GitHub.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={Boolean(settings.requireGithubVerify)}
+                        onCheckedChange={(v) =>
+                          setSettings({ ...settings, requireGithubVerify: v })
+                        }
+                      />
+                    </div>
+                    <div className='space-y-1'>
+                      <Label className='text-xs'>
+                        Minimum GitHub Account Age (months, 0 = no minimum)
+                      </Label>
+                      <Input
+                        type='number'
+                        min={0}
+                        max={120}
+                        value={settings.githubMinAgeMonths ?? 0}
+                        onChange={(e) =>
+                          setSettings({
+                            ...settings,
+                            githubMinAgeMonths: Math.max(0, Number(e.target.value) || 0)
+                          })
+                        }
+                        className='w-32 text-xs'
+                      />
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
 
@@ -1278,86 +1322,7 @@ export function AdminConsoleClient() {
 
         {/* LOGS TAB */}
         <TabsContent value='logs' className='space-y-4'>
-          <Card>
-            <CardHeader className='pb-2'>
-              <CardTitle className='text-sm'>Inbound PFS Webhook Deliveries</CardTitle>
-            </CardHeader>
-            <CardContent className='divide-y text-xs'>
-              {webhookLogs.length === 0 ? (
-                <p className='text-muted-foreground py-4 text-center'>{dict.common.noData}</p>
-              ) : (
-                webhookLogs.map((log) => (
-                  <div key={log.id} className='flex items-center justify-between py-2'>
-                    <div className='min-w-0'>
-                      <div className='truncate font-mono font-medium'>{log.event}</div>
-                      {(log.summary || log.error) && (
-                        <div className='text-muted-foreground truncate text-[11px]'>
-                          {log.error || log.summary}
-                        </div>
-                      )}
-                    </div>
-                    <Badge
-                      variant={log.status === 'processed' ? 'secondary' : 'outline'}
-                      className='ml-2 shrink-0 text-[10px]'
-                    >
-                      {log.status}
-                    </Badge>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className='pb-2'>
-              <CardTitle className='text-sm'>Email Delivery Logs</CardTitle>
-            </CardHeader>
-            <CardContent className='divide-y text-xs'>
-              {emailLogs.length === 0 ? (
-                <p className='text-muted-foreground py-4 text-center'>{dict.common.noData}</p>
-              ) : (
-                emailLogs.map((log) => (
-                  <div key={log.id} className='flex items-center justify-between py-2'>
-                    <div className='min-w-0'>
-                      <div className='truncate font-medium'>
-                        {log.template} → {log.recipient}
-                      </div>
-                      {log.error && (
-                        <div className='text-destructive truncate text-[11px]'>{log.error}</div>
-                      )}
-                    </div>
-                    <Badge
-                      variant={log.status === 'sent' ? 'secondary' : 'destructive'}
-                      className='ml-2 shrink-0 text-[10px]'
-                    >
-                      {log.status}
-                    </Badge>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className='pb-2'>
-              <CardTitle className='text-sm'>Audit Logs</CardTitle>
-            </CardHeader>
-            <CardContent className='divide-y text-xs'>
-              {auditLogs.length === 0 ? (
-                <p className='text-muted-foreground py-4 text-center'>{dict.common.noData}</p>
-              ) : (
-                auditLogs.map((log) => (
-                  <div key={log.id} className='flex items-center justify-between py-2'>
-                    <span className='font-mono'>{log.action}</span>
-                    <span className='text-muted-foreground text-[11px]'>
-                      {log.ipAddress ? `${log.ipAddress} · ` : ''}
-                      {new Date(log.createdAt).toLocaleString()}
-                    </span>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+          <AdminLogsTable />
         </TabsContent>
       </Tabs>
 

@@ -1,5 +1,6 @@
 import { NarrowShell } from '@/components/layout/narrow-shell';
 import { DomainSearchClient } from '@/components/home/domain-search-client';
+import { ShowcaseSections } from '@/components/home/showcase-sections';
 import { getPageContext } from '@/lib/page-context';
 import { listEnabledSuffixes } from '@/services/suffixes';
 
@@ -20,6 +21,9 @@ export default async function HomePage() {
   return (
     <NarrowShell site={site} user={user}>
       <DomainSearchClient suffixes={suffixes} user={user} />
+      <div className='mt-6'>
+        <ShowcaseSections brandName={site.brandName} />
+      </div>
     </NarrowShell>
   );
 }

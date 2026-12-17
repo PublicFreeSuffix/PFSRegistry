@@ -1,10 +1,11 @@
 import { redirect } from 'next/navigation';
 import { eq } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { suffixes } from '@/db/schema';
+import { suffixes, users } from '@/db/schema';
 import { NarrowShell } from '@/components/layout/narrow-shell';
 import { RegisterClient } from '@/components/domains/register-client';
 import { getPageContext } from '@/lib/page-context';
+import { isUserGithubVerificationSatisfied } from '@/core/auth/oauth';
 import { listUserContacts } from '@/services/domains';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +16,11 @@ export default async function RegisterPage({
   searchParams: Promise<{ suffixId?: string; label?: string }>;
 }) {
   const { site, user } = await getPageContext({ requireAuth: true });
+  const db = getDb();
+  const fullUser = db.select().from(users).where(eq(users.id, user!.id)).get();
+  if (fullUser && !isUserGithubVerificationSatisfied(fullUser)) {
+    redirect('/auth/verify-github');
+  }
   const params = await searchParams;
   const suffixId = params.suffixId?.trim();
   const label = params.label?.trim().toLowerCase();
@@ -23,7 +29,6 @@ export default async function RegisterPage({
     redirect('/');
   }
 
-  const db = getDb();
   const suffix = db.select().from(suffixes).where(eq(suffixes.id, suffixId)).get();
   if (!suffix || !suffix.enabled) {
     redirect('/');

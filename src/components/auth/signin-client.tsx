@@ -62,9 +62,13 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
       ? dict.auth.errBanned
       : errorParam === 'invite_required'
         ? dict.auth.errInviteRequired
-        : errorParam
-          ? dict.auth.errOauthFailed
-          : null;
+        : errorParam === 'github_account_too_new'
+          ? `Your GitHub account must be at least ${site.githubMinAgeMonths} month(s) old to sign in.`
+          : errorParam === 'github_already_linked'
+            ? 'This GitHub account is already linked to another user (1:1 binding enforced).'
+            : errorParam
+              ? dict.auth.errOauthFailed
+              : null;
 
   return (
     <div className='mx-auto max-w-md space-y-4 pt-4'>

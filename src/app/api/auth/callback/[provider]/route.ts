@@ -4,10 +4,14 @@ import {
   completeOAuthSignIn,
   exchangeOAuthCodeForProfile,
   getOAuthProviderConfig,
+  linkAndVerifyGithubForUser,
   OAuthSignInError,
+  PENDING_GH_VERIFY_COOKIE,
+  signPendingGithubVerifyToken,
+  verifyPendingGithubVerifyToken,
   type OAuthProvider
 } from '@/core/auth/oauth';
-import { createSessionForUser, setSessionCookie } from '@/core/auth/session';
+import { createSessionForUser, getCurrentSessionUser, setSessionCookie } from '@/core/auth/session';
 import { clientIp } from '@/core/net/real-ip';
 import { LOCALE_COOKIE_NAME } from '@/core/i18n/types';
 
@@ -19,10 +23,7 @@ function resolveOrigin(req: Request): string {
   return new URL(req.url).origin;
 }
 
-export async function GET(
-  req: Request,
-  context: { params: Promise<{ provider: string }> }
-) {
+export async function GET(req: Request, context: { params: Promise<{ provider: string }> }) {
   const origin = resolveOrigin(req);
   const { provider: rawProvider } = await context.params;
   if (rawProvider !== 'github' && rawProvider !== 'google') {
@@ -35,15 +36,20 @@ export async function GET(
   const state = url.searchParams.get('state');
   const cookieStore = await cookies();
   const expectedState = cookieStore.get('pfs_oauth_state')?.value;
+  const oauthMode = cookieStore.get('pfs_oauth_mode')?.value;
   cookieStore.delete('pfs_oauth_state');
+  cookieStore.delete('pfs_oauth_mode');
+
+  const isVerifyMode = oauthMode === 'verify' && provider === 'github';
+  const errorRedirectBase = isVerifyMode ? '/auth/verify-github' : '/auth/signin';
 
   if (!code || !state || !expectedState || state !== expectedState) {
-    return NextResponse.redirect(new URL('/auth/signin?error=oauth_failed', origin));
+    return NextResponse.redirect(new URL(`${errorRedirectBase}?error=oauth_failed`, origin));
   }
 
   const config = getOAuthProviderConfig(provider);
   if (!config) {
-    return NextResponse.redirect(new URL('/auth/signin?error=oauth_failed', origin));
+    return NextResponse.redirect(new URL(`${errorRedirectBase}?error=oauth_failed`, origin));
   }
 
   try {
@@ -54,12 +60,42 @@ export async function GET(
       redirectUri,
       config
     });
-
-    const inviteCode = cookieStore.get('pfs_ref')?.value || null;
-    const locale = cookieStore.get(LOCALE_COOKIE_NAME)?.value || 'en';
     const ipAddress = clientIp(req);
 
-    const { user } = await completeOAuthSignIn({
+    // Supplementary GitHub developer verification flow (for Google/other OAuth users)
+    if (isVerifyMode) {
+      const pendingToken = cookieStore.get(PENDING_GH_VERIFY_COOKIE)?.value;
+      let targetUserId = verifyPendingGithubVerifyToken(pendingToken);
+      if (!targetUserId) {
+        const existingSessionUser = await getCurrentSessionUser().catch(() => null);
+        targetUserId = existingSessionUser?.id ?? null;
+      }
+      if (!targetUserId) {
+        return NextResponse.redirect(new URL('/auth/signin?error=oauth_failed', origin));
+      }
+
+      const verifiedUser = linkAndVerifyGithubForUser({
+        userId: targetUserId,
+        profile
+      });
+
+      cookieStore.delete(PENDING_GH_VERIFY_COOKIE);
+
+      const { token, expiresAt } = createSessionForUser({
+        userId: verifiedUser.id,
+        ipAddress,
+        userAgent: req.headers.get('user-agent') ?? undefined
+      });
+      await setSessionCookie(token, expiresAt);
+
+      return NextResponse.redirect(new URL('/', origin));
+    }
+
+    // Standard OAuth sign-in flow
+    const inviteCode = cookieStore.get('pfs_ref')?.value || null;
+    const locale = cookieStore.get(LOCALE_COOKIE_NAME)?.value || 'en';
+
+    const { user, needsGithubVerification } = await completeOAuthSignIn({
       profile,
       inviteCode,
       ipAddress,
@@ -67,6 +103,21 @@ export async function GET(
     });
 
     cookieStore.delete('pfs_ref');
+
+    // If GitHub verification is required and this user has not verified GitHub yet,
+    // do NOT establish a logged-in session yet — issue a short-lived pending cookie instead.
+    if (needsGithubVerification) {
+      cookieStore.set(PENDING_GH_VERIFY_COOKIE, signPendingGithubVerifyToken(user.id), {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: 900
+      });
+      return NextResponse.redirect(new URL('/auth/verify-github', origin));
+    }
+
+    cookieStore.delete(PENDING_GH_VERIFY_COOKIE);
 
     const { token, expiresAt } = createSessionForUser({
       userId: user.id,
@@ -78,9 +129,9 @@ export async function GET(
     return NextResponse.redirect(new URL('/', origin));
   } catch (err) {
     if (err instanceof OAuthSignInError) {
-      return NextResponse.redirect(new URL(`/auth/signin?error=${err.code}`, origin));
+      return NextResponse.redirect(new URL(`${errorRedirectBase}?error=${err.code}`, origin));
     }
     console.error('[oauth] Callback failed:', err);
-    return NextResponse.redirect(new URL('/auth/signin?error=oauth_failed', origin));
+    return NextResponse.redirect(new URL(`${errorRedirectBase}?error=oauth_failed`, origin));
   }
 }

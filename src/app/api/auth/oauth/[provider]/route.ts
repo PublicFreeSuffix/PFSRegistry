@@ -17,10 +17,7 @@ function resolveOrigin(req: Request): string {
   return url.origin;
 }
 
-export async function GET(
-  req: Request,
-  context: { params: Promise<{ provider: string }> }
-) {
+export async function GET(req: Request, context: { params: Promise<{ provider: string }> }) {
   const rl = checkRequestRateLimit(req, 'auth.oauth');
   if (!rl.allowed) {
     return NextResponse.redirect(new URL('/auth/signin?error=rate_limited', resolveOrigin(req)));
@@ -35,13 +32,13 @@ export async function GET(
   const config = getOAuthProviderConfig(provider);
   const origin = resolveOrigin(req);
   if (!config) {
-    return NextResponse.redirect(
-      new URL(`/auth/signin?error=provider_not_configured`, origin)
-    );
+    return NextResponse.redirect(new URL(`/auth/signin?error=provider_not_configured`, origin));
   }
 
   const url = new URL(req.url);
   const inviteCode = url.searchParams.get('ref')?.trim().toUpperCase() || '';
+  const mode =
+    url.searchParams.get('mode') === 'verify' && provider === 'github' ? 'verify' : 'login';
   const state = generateToken(24);
   const redirectUri = `${origin}/api/auth/callback/${provider}`;
 
@@ -53,6 +50,18 @@ export async function GET(
     path: '/',
     maxAge: 600
   });
+
+  if (mode === 'verify') {
+    cookieStore.set('pfs_oauth_mode', 'verify', {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 600
+    });
+  } else {
+    cookieStore.delete('pfs_oauth_mode');
+  }
 
   if (inviteCode) {
     cookieStore.set('pfs_ref', inviteCode, {
