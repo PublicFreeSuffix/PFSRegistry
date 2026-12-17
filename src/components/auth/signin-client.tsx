@@ -190,12 +190,11 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
     }
 
     const trimmedInvite = inviteCode.trim().toUpperCase();
-    if (site.inviteEnabled && site.inviteOnlyMode && inviteCheck.status !== 'valid') {
-      toast.error(
-        isZh
-          ? '当前为仅邀请注册模式，请填写有效的邀请码。'
-          : 'Invite-only mode is active. Please enter a valid invite code.'
-      );
+    // Do NOT block empty invite code on the client even in invite-only mode, because
+    // existing users share the same OAuth sign-in button and do not need an invite code.
+    // The backend (`completeOAuthSignIn`) enforces `inviteOnlyMode` exclusively for new registrations.
+    if (site.inviteEnabled && trimmedInvite && inviteCheck.status === 'checking') {
+      toast.info(isZh ? '正在校验邀请码，请稍候…' : 'Validating invite code, please wait…');
       return;
     }
     if (site.inviteEnabled && trimmedInvite && inviteCheck.status === 'invalid') {
@@ -316,7 +315,13 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
               <Label htmlFor='invite-code' className='text-xs'>
                 {dict.auth.inviteCodeLabel}{' '}
                 <span className='text-muted-foreground'>
-                  ({site.inviteOnlyMode ? dict.common.required : dict.common.optional})
+                  (
+                  {site.inviteOnlyMode
+                    ? isZh
+                      ? '仅新用户注册必填，老用户留空即可'
+                      : 'New sign-ups only; existing users leave blank'
+                    : dict.common.optional}
+                  )
                 </span>
               </Label>
               <div className='relative'>
@@ -370,7 +375,11 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
               )}
 
               {site.inviteOnlyMode && inviteCheck.status !== 'valid' && (
-                <p className='text-muted-foreground text-xs'>{dict.auth.inviteOnlyNotice}</p>
+                <p className='text-muted-foreground text-xs'>
+                  {isZh
+                    ? '仅新用户注册需要有效邀请码；已注册用户可直接点击下方按钮登录，无需填写。'
+                    : 'Invite code is only required for new registrations. Existing users can sign in directly below without entering one.'}
+                </p>
               )}
             </div>
           )}
