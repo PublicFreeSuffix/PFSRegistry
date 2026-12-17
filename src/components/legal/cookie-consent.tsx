@@ -197,7 +197,7 @@ export function CookieConsentProvider({ children }: { children: React.ReactNode 
 
       {/* Granular Cookie Preferences Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className='max-w-md'>
+        <DialogContent className='sm:max-w-xl'>
           <DialogHeader>
             <DialogTitle className='flex items-center gap-2 text-base'>
               <ShieldCheck className='text-primary h-4 w-4' />

@@ -641,7 +641,7 @@ export function MyDomainsClient({
 
       {/* Edit Nameservers Dialog */}
       <Dialog open={Boolean(nsTarget)} onOpenChange={(open) => !open && setNsTarget(null)}>
-        <DialogContent className='max-w-[520px]'>
+        <DialogContent className='sm:max-w-xl'>
           <DialogHeader>
             <DialogTitle className='text-base'>
               {dict.domains.editNsTitle} —{' '}
@@ -668,7 +668,7 @@ export function MyDomainsClient({
 
       {/* Renew Confirmation Dialog */}
       <Dialog open={Boolean(renewTarget)} onOpenChange={(open) => !open && setRenewTarget(null)}>
-        <DialogContent className='max-w-sm'>
+        <DialogContent className='sm:max-w-md'>
           <DialogHeader>
             <DialogTitle className='text-base'>
               {dict.domains.renewBtn} —{' '}
@@ -702,7 +702,7 @@ export function MyDomainsClient({
 
       {/* Edit WHOIS Holder Dialog */}
       <Dialog open={Boolean(whoisTarget)} onOpenChange={(open) => !open && setWhoisTarget(null)}>
-        <DialogContent className='max-h-[85vh] max-w-[560px] overflow-y-auto'>
+        <DialogContent className='max-h-[88vh] overflow-y-auto sm:max-w-2xl'>
           <DialogHeader>
             <DialogTitle className='text-base'>
               {dict.domains.editWhoisTitle} —{' '}

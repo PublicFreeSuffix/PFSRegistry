@@ -1216,7 +1216,7 @@ export function AdminConsoleClient() {
 
       {/* Ban User Dialog */}
       <Dialog open={Boolean(banTarget)} onOpenChange={(open) => !open && setBanTarget(null)}>
-        <DialogContent className='max-w-sm'>
+        <DialogContent className='sm:max-w-md'>
           <DialogHeader>
             <DialogTitle className='text-base'>Ban User</DialogTitle>
             <DialogDescription className='text-xs'>
@@ -1256,7 +1256,7 @@ export function AdminConsoleClient() {
 
       {/* Adjust User Quota Dialog */}
       <Dialog open={Boolean(quotaTarget)} onOpenChange={(open) => !open && setQuotaTarget(null)}>
-        <DialogContent className='max-w-sm'>
+        <DialogContent className='sm:max-w-md'>
           <DialogHeader>
             <DialogTitle className='text-base'>Set Domain Quota</DialogTitle>
             <DialogDescription className='text-xs'>{quotaTarget?.email}</DialogDescription>
@@ -1298,7 +1298,7 @@ export function AdminConsoleClient() {
         open={Boolean(suspendTarget)}
         onOpenChange={(open) => !open && setSuspendTarget(null)}
       >
-        <DialogContent className='max-w-sm'>
+        <DialogContent className='sm:max-w-md'>
           <DialogHeader>
             <DialogTitle className='text-base'>
               Suspend Domain — <span className='font-mono'>{suspendTarget?.fqdnUnicode}</span>
@@ -1343,7 +1343,7 @@ export function AdminConsoleClient() {
         open={Boolean(suffixQuotaTarget)}
         onOpenChange={(open) => !open && setSuffixQuotaTarget(null)}
       >
-        <DialogContent className='max-w-sm'>
+        <DialogContent className='sm:max-w-md'>
           <DialogHeader>
             <DialogTitle className='text-base'>
               Per-User Limit —{' '}

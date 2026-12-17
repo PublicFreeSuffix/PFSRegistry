@@ -529,7 +529,7 @@ export function AdminOAuthProvidersPanel() {
 
       {/* Add / Edit OAuth Provider Dialog */}
       <Dialog open={dialogOpen} onOpenChange={(open) => !open && setDialogOpen(false)}>
-        <DialogContent className='max-h-[88vh] max-w-lg overflow-y-auto'>
+        <DialogContent className='max-h-[88vh] overflow-y-auto sm:max-w-2xl'>
           <DialogHeader>
             <DialogTitle className='text-base'>
               {form?.id ? `Edit OAuth Provider — ${form.name}` : 'Add OAuth 2.0 / OIDC Provider'}
@@ -838,7 +838,7 @@ export function AdminOAuthProvidersPanel() {
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
-        <DialogContent className='max-w-sm'>
+        <DialogContent className='sm:max-w-md'>
           <DialogHeader>
             <DialogTitle className='text-base'>Delete OAuth Provider</DialogTitle>
             <DialogDescription className='text-xs'>
