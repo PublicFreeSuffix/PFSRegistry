@@ -46,7 +46,7 @@ export const users = sqliteTable(
 );
 
 /**
- * OAuth provider bindings (GitHub, Google).
+ * OAuth provider bindings (SEUS, GitHub, Google, and custom OAuth2/OIDC providers).
  */
 export const oauthAccounts = sqliteTable(
   'oauth_accounts',
@@ -55,7 +55,7 @@ export const oauthAccounts = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    provider: text('provider', { enum: ['github', 'google'] }).notNull(),
+    provider: text('provider').notNull(),
     providerAccountId: text('provider_account_id').notNull(),
     providerEmail: text('provider_email'),
     providerUsername: text('provider_username'),
@@ -66,6 +66,38 @@ export const oauthAccounts = sqliteTable(
     uniqueIndex('oauth_user_provider_idx').on(t.userId, t.provider),
     index('oauth_user_id_idx').on(t.userId)
   ]
+);
+
+/**
+ * Dynamic standard OAuth 2.0 / OIDC login providers configured by the administrator
+ * (built-in presets for SEUS, GitHub, Google, plus any custom OIDC/OAuth2 provider).
+ */
+export const oauthProviders = sqliteTable(
+  'oauth_providers',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull(),
+    name: text('name').notNull(),
+    kind: text('kind', { enum: ['github', 'google', 'seus', 'oidc'] })
+      .notNull()
+      .default('oidc'),
+    issuerUrl: text('issuer_url').notNull().default(''),
+    authorizationUrl: text('authorization_url').notNull(),
+    tokenUrl: text('token_url').notNull(),
+    userInfoUrl: text('user_info_url').notNull(),
+    scopes: text('scopes').notNull().default('openid profile email'),
+    clientId: text('client_id').notNull().default(''),
+    /** AES-256-GCM encrypted client secret */
+    clientSecret: text('client_secret').notNull().default(''),
+    /** Optional validated data:image/* logo shown on the sign-in button */
+    logoDataUrl: text('logo_data_url'),
+    usePkce: integer('use_pkce', { mode: 'boolean' }).notNull().default(true),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(100),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
+  },
+  (t) => [uniqueIndex('oauth_providers_slug_idx').on(t.slug)]
 );
 
 /**

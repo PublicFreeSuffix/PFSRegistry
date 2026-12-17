@@ -6,8 +6,9 @@ import { generateInviteCode } from '@/core/crypto/secrets';
 import { eventBus } from '@/core/events/bus';
 import { ensureEventListenersRegistered } from '@/core/events/listeners';
 import { getSetting, getSettingBool, getSettingInt } from '@/services/settings';
+import { resolveOAuthProviderBySlug, type ResolvedOAuthProvider } from '@/services/oauth-providers';
 
-export type OAuthProvider = 'github' | 'google';
+export type OAuthProvider = string;
 
 export interface OAuthProviderConfig {
   clientId: string;
@@ -15,42 +16,44 @@ export interface OAuthProviderConfig {
 }
 
 export function getOAuthProviderConfig(provider: OAuthProvider): OAuthProviderConfig | null {
-  if (provider === 'github') {
-    const clientId = getSetting('oauth.github.clientId') || process.env.GITHUB_CLIENT_ID || '';
-    const clientSecret =
-      getSetting('oauth.github.clientSecret') || process.env.GITHUB_CLIENT_SECRET || '';
-    return clientId && clientSecret ? { clientId, clientSecret } : null;
-  }
-  const clientId = getSetting('oauth.google.clientId') || process.env.GOOGLE_CLIENT_ID || '';
-  const clientSecret =
-    getSetting('oauth.google.clientSecret') || process.env.GOOGLE_CLIENT_SECRET || '';
-  return clientId && clientSecret ? { clientId, clientSecret } : null;
+  const resolved = resolveOAuthProviderBySlug(provider);
+  if (!resolved) return null;
+  return { clientId: resolved.clientId, clientSecret: resolved.clientSecret };
+}
+
+export function generatePkcePair(): { codeVerifier: string; codeChallenge: string } {
+  const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  return { codeVerifier, codeChallenge };
 }
 
 export function buildOAuthAuthorizeUrl(params: {
-  provider: OAuthProvider;
-  clientId: string;
+  provider: ResolvedOAuthProvider;
   redirectUri: string;
   state: string;
+  codeChallenge?: string;
 }): string {
-  if (params.provider === 'github') {
-    const qs = new URLSearchParams({
-      client_id: params.clientId,
-      redirect_uri: params.redirectUri,
-      scope: 'read:user user:email',
-      state: params.state
-    });
-    return `https://github.com/login/oauth/authorize?${qs.toString()}`;
-  }
+  const { provider } = params;
   const qs = new URLSearchParams({
-    client_id: params.clientId,
+    client_id: provider.clientId,
     redirect_uri: params.redirectUri,
-    response_type: 'code',
-    scope: 'openid email profile',
-    state: params.state,
-    prompt: 'select_account'
+    scope: provider.scopes || 'openid profile email',
+    state: params.state
   });
-  return `https://accounts.google.com/o/oauth2/v2/auth?${qs.toString()}`;
+
+  if (provider.kind !== 'github') {
+    qs.set('response_type', 'code');
+  }
+  if (provider.kind === 'google') {
+    qs.set('prompt', 'select_account');
+  }
+  if (provider.usePkce && params.codeChallenge) {
+    qs.set('code_challenge', params.codeChallenge);
+    qs.set('code_challenge_method', 'S256');
+  }
+
+  const sep = provider.authorizationUrl.includes('?') ? '&' : '?';
+  return `${provider.authorizationUrl}${sep}${qs.toString()}`;
 }
 
 export interface OAuthProfile {
@@ -133,22 +136,35 @@ export function isUserGithubVerificationSatisfied(user: User, now: Date = new Da
   return true;
 }
 
+function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
+  try {
+    const parts = jwt.split('.');
+    if (parts.length < 2) return null;
+    const json = Buffer.from(parts[1], 'base64url').toString('utf8');
+    return JSON.parse(json) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 export async function exchangeOAuthCodeForProfile(params: {
-  provider: OAuthProvider;
+  provider: ResolvedOAuthProvider;
   code: string;
   redirectUri: string;
-  config: OAuthProviderConfig;
+  codeVerifier?: string;
 }): Promise<OAuthProfile> {
-  if (params.provider === 'github') {
-    const tokenRes = await fetch('https://github.com/login/oauth/access_token', {
+  const { provider } = params;
+
+  if (provider.kind === 'github') {
+    const tokenRes = await fetch(provider.tokenUrl, {
       method: 'POST',
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        client_id: params.config.clientId,
-        client_secret: params.config.clientSecret,
+        client_id: provider.clientId,
+        client_secret: provider.clientSecret,
         code: params.code,
         redirect_uri: params.redirectUri
       })
@@ -164,7 +180,7 @@ export async function exchangeOAuthCodeForProfile(params: {
       'User-Agent': 'PFSRegistry'
     };
 
-    const userRes = await fetch('https://api.github.com/user', { headers });
+    const userRes = await fetch(provider.userInfoUrl, { headers });
     const ghUser = (await userRes.json()) as {
       id: number;
       login: string;
@@ -192,7 +208,7 @@ export async function exchangeOAuthCodeForProfile(params: {
     }
 
     return {
-      provider: 'github',
+      provider: provider.slug,
       providerAccountId: String(ghUser.id),
       email: email.trim().toLowerCase(),
       name: ghUser.name?.trim() || ghUser.login,
@@ -202,44 +218,86 @@ export async function exchangeOAuthCodeForProfile(params: {
     };
   }
 
-  // Google OAuth 2.0
-  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: params.config.clientId,
-      client_secret: params.config.clientSecret,
-      code: params.code,
-      grant_type: 'authorization_code',
-      redirect_uri: params.redirectUri
-    })
+  // Standard OAuth 2.0 / OIDC flow (SEUS, Google, Authentik, Keycloak, Logto, Custom OIDC, etc.)
+  const tokenBody = new URLSearchParams({
+    client_id: provider.clientId,
+    code: params.code,
+    grant_type: 'authorization_code',
+    redirect_uri: params.redirectUri
   });
-  const tokenData = (await tokenRes.json()) as { access_token?: string; error?: string };
-  if (!tokenData.access_token) {
-    throw new Error(tokenData.error || 'Google token exchange failed');
+  if (provider.clientSecret) {
+    tokenBody.set('client_secret', provider.clientSecret);
+  }
+  if (provider.usePkce && params.codeVerifier) {
+    tokenBody.set('code_verifier', params.codeVerifier);
   }
 
-  const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-    headers: { Authorization: `Bearer ${tokenData.access_token}` }
+  const tokenRes = await fetch(provider.tokenUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      Accept: 'application/json'
+    },
+    body: tokenBody
   });
-  const gUser = (await profileRes.json()) as {
-    sub: string;
-    email?: string;
-    name?: string;
-    picture?: string;
+  const tokenData = (await tokenRes.json()) as {
+    access_token?: string;
+    id_token?: string;
+    error?: string;
+    error_description?: string;
   };
+  if (!tokenData.access_token) {
+    throw new Error(
+      tokenData.error_description || tokenData.error || `${provider.name} token exchange failed`
+    );
+  }
 
-  if (!gUser.sub || !gUser.email) {
-    throw new Error('Google account did not return an email address');
+  let claims: Record<string, unknown> = {};
+  if (provider.userInfoUrl) {
+    const profileRes = await fetch(provider.userInfoUrl, {
+      headers: {
+        Authorization: `Bearer ${tokenData.access_token}`,
+        Accept: 'application/json',
+        'User-Agent': 'PFSRegistry'
+      }
+    });
+    if (profileRes.ok) {
+      claims = (await profileRes.json()) as Record<string, unknown>;
+    }
+  }
+
+  const idClaims = tokenData.id_token ? decodeJwtPayload(tokenData.id_token) : null;
+  const merged = { ...(idClaims ?? {}), ...claims };
+
+  const rawSub = merged.sub ?? merged.id ?? merged.user_id;
+  const rawEmail = typeof merged.email === 'string' ? merged.email : '';
+  const rawUsername =
+    (typeof merged.preferred_username === 'string' && merged.preferred_username) ||
+    (typeof merged.username === 'string' && merged.username) ||
+    (typeof merged.login === 'string' && merged.login) ||
+    null;
+  const rawName =
+    (typeof merged.name === 'string' && merged.name.trim()) ||
+    (typeof merged.nickname === 'string' && merged.nickname.trim()) ||
+    rawUsername ||
+    (rawEmail ? rawEmail.split('@')[0] : 'User');
+  const rawAvatar =
+    (typeof merged.picture === 'string' && merged.picture) ||
+    (typeof merged.avatar_url === 'string' && merged.avatar_url) ||
+    (typeof merged.avatar === 'string' && merged.avatar) ||
+    null;
+
+  if (!rawSub || !rawEmail) {
+    throw new Error(`${provider.name} account did not return an identifier and email address`);
   }
 
   return {
-    provider: 'google',
-    providerAccountId: gUser.sub,
-    email: gUser.email.trim().toLowerCase(),
-    name: gUser.name?.trim() || gUser.email.split('@')[0] || 'User',
-    avatarUrl: gUser.picture ?? null,
-    username: null
+    provider: provider.slug,
+    providerAccountId: String(rawSub),
+    email: rawEmail.trim().toLowerCase(),
+    name: rawName,
+    avatarUrl: rawAvatar,
+    username: rawUsername
   };
 }
 

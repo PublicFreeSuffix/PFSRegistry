@@ -3,14 +3,13 @@ import { NextResponse } from 'next/server';
 import {
   completeOAuthSignIn,
   exchangeOAuthCodeForProfile,
-  getOAuthProviderConfig,
   linkAndVerifyGithubForUser,
   OAuthSignInError,
   PENDING_GH_VERIFY_COOKIE,
   signPendingGithubVerifyToken,
-  verifyPendingGithubVerifyToken,
-  type OAuthProvider
+  verifyPendingGithubVerifyToken
 } from '@/core/auth/oauth';
+import { resolveOAuthProviderBySlug } from '@/services/oauth-providers';
 import { createSessionForUser, getCurrentSessionUser, setSessionCookie } from '@/core/auth/session';
 import { clientIp } from '@/core/net/real-ip';
 import { LOCALE_COOKIE_NAME } from '@/core/i18n/types';
@@ -26,10 +25,10 @@ function resolveOrigin(req: Request): string {
 export async function GET(req: Request, context: { params: Promise<{ provider: string }> }) {
   const origin = resolveOrigin(req);
   const { provider: rawProvider } = await context.params;
-  if (rawProvider !== 'github' && rawProvider !== 'google') {
+  const provider = resolveOAuthProviderBySlug(rawProvider);
+  if (!provider) {
     return NextResponse.redirect(new URL('/auth/signin?error=oauth_failed', origin));
   }
-  const provider: OAuthProvider = rawProvider;
 
   const url = new URL(req.url);
   const code = url.searchParams.get('code');
@@ -37,32 +36,29 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
   const cookieStore = await cookies();
   const expectedState = cookieStore.get('pfs_oauth_state')?.value;
   const oauthMode = cookieStore.get('pfs_oauth_mode')?.value;
+  const codeVerifier = cookieStore.get('pfs_oauth_pkce')?.value;
   cookieStore.delete('pfs_oauth_state');
   cookieStore.delete('pfs_oauth_mode');
+  cookieStore.delete('pfs_oauth_pkce');
 
-  const isVerifyMode = oauthMode === 'verify' && provider === 'github';
+  const isVerifyMode = oauthMode === 'verify' && provider.kind === 'github';
   const errorRedirectBase = isVerifyMode ? '/auth/verify-github' : '/auth/signin';
 
   if (!code || !state || !expectedState || state !== expectedState) {
     return NextResponse.redirect(new URL(`${errorRedirectBase}?error=oauth_failed`, origin));
   }
 
-  const config = getOAuthProviderConfig(provider);
-  if (!config) {
-    return NextResponse.redirect(new URL(`${errorRedirectBase}?error=oauth_failed`, origin));
-  }
-
   try {
-    const redirectUri = `${origin}/api/auth/callback/${provider}`;
+    const redirectUri = `${origin}/api/auth/callback/${provider.slug}`;
     const profile = await exchangeOAuthCodeForProfile({
       provider,
       code,
       redirectUri,
-      config
+      codeVerifier
     });
     const ipAddress = clientIp(req);
 
-    // Supplementary GitHub developer verification flow (for Google/other OAuth users)
+    // Supplementary GitHub developer verification flow (for SEUS/Google/custom OAuth users)
     if (isVerifyMode) {
       const pendingToken = cookieStore.get(PENDING_GH_VERIFY_COOKIE)?.value;
       let targetUserId = verifyPendingGithubVerifyToken(pendingToken);
@@ -76,7 +72,7 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
 
       const verifiedUser = linkAndVerifyGithubForUser({
         userId: targetUserId,
-        profile
+        profile: { ...profile, provider: 'github' }
       });
 
       cookieStore.delete(PENDING_GH_VERIFY_COOKIE);
@@ -96,7 +92,7 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
     const locale = cookieStore.get(LOCALE_COOKIE_NAME)?.value || 'en';
 
     const { user, needsGithubVerification } = await completeOAuthSignIn({
-      profile,
+      profile: provider.kind === 'github' ? { ...profile, provider: 'github' } : profile,
       inviteCode,
       ipAddress,
       locale
@@ -104,8 +100,6 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
 
     cookieStore.delete('pfs_ref');
 
-    // If GitHub verification is required and this user has not verified GitHub yet,
-    // do NOT establish a logged-in session yet — issue a short-lived pending cookie instead.
     if (needsGithubVerification) {
       cookieStore.set(PENDING_GH_VERIFY_COOKIE, signPendingGithubVerifyToken(user.id), {
         httpOnly: true,

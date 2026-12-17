@@ -97,21 +97,25 @@ export function ContactClient({
           </div>
 
           <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
-            <a
-              href={vars.siteUrl}
-              target='_blank'
-              rel='noopener noreferrer'
-              className='bg-card hover:bg-muted/50 flex items-center justify-between rounded-xl border p-3 text-xs transition-colors'
-            >
-              <div className='flex min-w-0 items-center gap-2'>
-                <Globe className='text-primary h-4 w-4 shrink-0' />
-                <div className='min-w-0'>
-                  <div className='font-medium'>{isZh ? '官方网站' : 'Official Website'}</div>
-                  <div className='text-muted-foreground truncate text-[11px]'>{vars.siteUrl}</div>
+            {site.homepageUrl.trim() && (
+              <a
+                href={site.homepageUrl.trim()}
+                target='_blank'
+                rel='noopener noreferrer'
+                className='bg-card hover:bg-muted/50 flex items-center justify-between rounded-xl border p-3 text-xs transition-colors'
+              >
+                <div className='flex min-w-0 items-center gap-2'>
+                  <Globe className='text-primary h-4 w-4 shrink-0' />
+                  <div className='min-w-0'>
+                    <div className='font-medium'>{isZh ? '官方网站' : 'Official Website'}</div>
+                    <div className='text-muted-foreground truncate text-[11px]'>
+                      {site.homepageUrl.trim()}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <ExternalLink className='text-muted-foreground h-3.5 w-3.5 shrink-0' />
-            </a>
+                <ExternalLink className='text-muted-foreground h-3.5 w-3.5 shrink-0' />
+              </a>
+            )}
 
             <a
               href='https://whois9.org'
@@ -129,9 +133,9 @@ export function ContactClient({
               <ExternalLink className='text-muted-foreground h-3.5 w-3.5 shrink-0' />
             </a>
 
-            {site.forumUrl && (
+            {site.forumUrl.trim() && (
               <a
-                href={site.forumUrl}
+                href={site.forumUrl.trim()}
                 target='_blank'
                 rel='noopener noreferrer'
                 className='bg-card hover:bg-muted/50 flex items-center justify-between rounded-xl border p-3 text-xs transition-colors'
@@ -141,7 +145,7 @@ export function ContactClient({
                   <div className='min-w-0'>
                     <div className='font-medium'>{isZh ? '社区帮助论坛' : 'Community Forum'}</div>
                     <div className='text-muted-foreground truncate text-[11px]'>
-                      {site.forumUrl}
+                      {site.forumUrl.trim()}
                     </div>
                   </div>
                 </div>
@@ -149,9 +153,9 @@ export function ContactClient({
               </a>
             )}
 
-            {site.telegramUrl && (
+            {site.telegramUrl.trim() && (
               <a
-                href={site.telegramUrl}
+                href={site.telegramUrl.trim()}
                 target='_blank'
                 rel='noopener noreferrer'
                 className='bg-card hover:bg-muted/50 flex items-center justify-between rounded-xl border p-3 text-xs transition-colors'
@@ -163,7 +167,7 @@ export function ContactClient({
                       {isZh ? 'Telegram 官方群组' : 'Telegram Group'}
                     </div>
                     <div className='text-muted-foreground truncate text-[11px]'>
-                      {site.telegramUrl}
+                      {site.telegramUrl.trim()}
                     </div>
                   </div>
                 </div>

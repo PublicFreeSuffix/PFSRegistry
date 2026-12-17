@@ -1,7 +1,8 @@
 import { asc, eq } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { settings, users } from '@/db/schema';
+import { oauthProviders, settings, users } from '@/db/schema';
 import { decryptSecret, encryptSecret, maskSecret } from '@/core/crypto/secrets';
+import type { PublicOAuthProviderItem } from '@/services/oauth-providers';
 
 export const ENCRYPTED_SETTING_KEYS = new Set<string>([
   'pfs.apiToken',
@@ -130,6 +131,7 @@ export interface PublicSiteConfig {
     github: boolean;
     google: boolean;
   };
+  oauthProviderList?: PublicOAuthProviderItem[];
   requireGithubVerify: boolean;
   githubMinAgeMonths: number;
 }
@@ -173,6 +175,39 @@ export function getPublicSiteConfig(): PublicSiteConfig {
   const googleSecret =
     getSetting('oauth.google.clientSecret') || process.env.GOOGLE_CLIENT_SECRET || '';
 
+  const oauthProviderList: PublicOAuthProviderItem[] = [];
+  const seenSlugs = new Set<string>();
+  try {
+    const db = getDb();
+    const rows = db
+      .select()
+      .from(oauthProviders)
+      .orderBy(asc(oauthProviders.sortOrder), asc(oauthProviders.createdAt))
+      .all();
+    for (const r of rows) {
+      seenSlugs.add(r.slug);
+      if (!r.enabled || !r.clientId.trim()) continue;
+      oauthProviderList.push({
+        slug: r.slug,
+        name: r.name,
+        kind: r.kind,
+        logoDataUrl: r.logoDataUrl ?? null
+      });
+    }
+  } catch {
+    // Table may not exist yet in early unit tests
+  }
+
+  if (!seenSlugs.has('github') && githubId && githubSecret) {
+    oauthProviderList.push({ slug: 'github', name: 'GitHub', kind: 'github', logoDataUrl: null });
+  }
+  if (!seenSlugs.has('google') && googleId && googleSecret) {
+    oauthProviderList.push({ slug: 'google', name: 'Google', kind: 'google', logoDataUrl: null });
+  }
+
+  const hasGithub = oauthProviderList.some((p) => p.kind === 'github' || p.slug === 'github');
+  const hasGoogle = oauthProviderList.some((p) => p.kind === 'google' || p.slug === 'google');
+
   const contactEmail = getResolvedContactEmail();
 
   return {
@@ -188,9 +223,10 @@ export function getPublicSiteConfig(): PublicSiteConfig {
     forumUrl: getSetting('links.forum'),
     homepageUrl: getSetting('links.homepage'),
     oauthProviders: {
-      github: Boolean(githubId && githubSecret),
-      google: Boolean(googleId && googleSecret)
+      github: hasGithub,
+      google: hasGoogle
     },
+    oauthProviderList,
     requireGithubVerify: getSettingBool('auth.requireGithubVerify'),
     githubMinAgeMonths: getSettingInt('auth.githubMinAgeMonths', 0)
   };

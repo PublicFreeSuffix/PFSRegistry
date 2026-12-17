@@ -162,9 +162,9 @@ export function NarrowShell({
             </a>
 
             {/* Forum external link */}
-            {site.forumUrl && (
+            {site.forumUrl.trim() && (
               <a
-                href={site.forumUrl}
+                href={site.forumUrl.trim()}
                 target='_blank'
                 rel='noopener noreferrer'
                 className='text-muted-foreground hover:bg-muted hover:text-foreground inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors'
@@ -176,9 +176,9 @@ export function NarrowShell({
             )}
 
             {/* Telegram Group external link */}
-            {site.telegramUrl && (
+            {site.telegramUrl.trim() && (
               <a
-                href={site.telegramUrl}
+                href={site.telegramUrl.trim()}
                 target='_blank'
                 rel='noopener noreferrer'
                 className='text-muted-foreground hover:bg-muted hover:text-foreground inline-flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors'
@@ -213,41 +213,43 @@ export function NarrowShell({
       <footer className='border-t py-6'>
         <div className='mx-auto flex w-full max-w-[980px] flex-col gap-3 px-4 text-xs text-muted-foreground'>
           <div className='flex flex-col items-center justify-between gap-2 sm:flex-row'>
-            <div className='flex flex-wrap items-center justify-center gap-4'>
-              {site.homepageUrl && (
-                <a
-                  href={site.homepageUrl}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
-                >
-                  {dict.nav.homepage}
-                  <ExternalLink className='h-3 w-3' />
-                </a>
-              )}
-              {site.forumUrl && (
-                <a
-                  href={site.forumUrl}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
-                >
-                  {dict.nav.forum}
-                  <ExternalLink className='h-3 w-3' />
-                </a>
-              )}
-              {site.telegramUrl && (
-                <a
-                  href={site.telegramUrl}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
-                >
-                  {dict.nav.telegram}
-                  <ExternalLink className='h-3 w-3' />
-                </a>
-              )}
-            </div>
+            {(site.homepageUrl.trim() || site.forumUrl.trim() || site.telegramUrl.trim()) && (
+              <div className='flex flex-wrap items-center justify-center gap-4'>
+                {site.homepageUrl.trim() && (
+                  <a
+                    href={site.homepageUrl.trim()}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
+                  >
+                    {dict.nav.homepage}
+                    <ExternalLink className='h-3 w-3' />
+                  </a>
+                )}
+                {site.forumUrl.trim() && (
+                  <a
+                    href={site.forumUrl.trim()}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
+                  >
+                    {dict.nav.forum}
+                    <ExternalLink className='h-3 w-3' />
+                  </a>
+                )}
+                {site.telegramUrl.trim() && (
+                  <a
+                    href={site.telegramUrl.trim()}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    className='hover:text-foreground inline-flex items-center gap-1 transition-colors'
+                  >
+                    {dict.nav.telegram}
+                    <ExternalLink className='h-3 w-3' />
+                  </a>
+                )}
+              </div>
+            )}
             <div className='text-center sm:text-right'>{site.copyrightName}</div>
           </div>
 

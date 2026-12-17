@@ -22,6 +22,7 @@ import { AdminLogsTable } from './admin-logs-table';
 import { AdminUsersTable, type AdminUserRow } from './admin-users-table';
 import { AdminDomainsTable, type AdminDomainRow } from './admin-domains-table';
 import { AdminSuffixesTable, type AdminSuffixRow } from './admin-suffixes-table';
+import { AdminOAuthProvidersPanel } from './admin-oauth-providers';
 
 interface AdminSettingsData {
   brandName: string;
@@ -685,22 +686,40 @@ export function AdminConsoleClient() {
                     />
                   </div>
                   <div className='space-y-1 sm:col-span-2'>
-                    <Label className='text-xs'>{dict.setup.homepageUrl}</Label>
+                    <Label className='text-xs'>
+                      {dict.setup.homepageUrl}{' '}
+                      <span className='text-muted-foreground font-normal'>
+                        ({dict.common.optional} — hidden if blank)
+                      </span>
+                    </Label>
                     <Input
+                      placeholder='https://example.org (leave blank to hide)'
                       value={settings.homepageUrl}
                       onChange={(e) => setSettings({ ...settings, homepageUrl: e.target.value })}
                     />
                   </div>
                   <div className='space-y-1'>
-                    <Label className='text-xs'>{dict.setup.telegramUrl}</Label>
+                    <Label className='text-xs'>
+                      {dict.setup.telegramUrl}{' '}
+                      <span className='text-muted-foreground font-normal'>
+                        ({dict.common.optional})
+                      </span>
+                    </Label>
                     <Input
+                      placeholder='https://t.me/... (leave blank to hide)'
                       value={settings.telegramUrl}
                       onChange={(e) => setSettings({ ...settings, telegramUrl: e.target.value })}
                     />
                   </div>
                   <div className='space-y-1'>
-                    <Label className='text-xs'>{dict.setup.forumUrl}</Label>
+                    <Label className='text-xs'>
+                      {dict.setup.forumUrl}{' '}
+                      <span className='text-muted-foreground font-normal'>
+                        ({dict.common.optional})
+                      </span>
+                    </Label>
                     <Input
+                      placeholder='https://forum.example.org (leave blank to hide)'
                       value={settings.forumUrl}
                       onChange={(e) => setSettings({ ...settings, forumUrl: e.target.value })}
                     />
@@ -916,109 +935,46 @@ export function AdminConsoleClient() {
                 </CardContent>
               </Card>
 
+              <AdminOAuthProvidersPanel />
+
               <Card>
                 <CardHeader className='pb-2'>
-                  <CardTitle className='text-sm'>{dict.admin.oauthSection}</CardTitle>
+                  <CardTitle className='text-sm'>GitHub Developer Verification</CardTitle>
                 </CardHeader>
-                <CardContent className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
-                  <div className='space-y-1'>
-                    <Label className='text-xs'>GitHub Client ID</Label>
-                    <Input
-                      value={settings.oauthGithubClientId}
-                      onChange={(e) =>
-                        setSettings({ ...settings, oauthGithubClientId: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className='space-y-1'>
-                    <Label className='text-xs'>
-                      GitHub Client Secret{' '}
-                      {settings.oauthGithubClientSecretMasked && (
-                        <span className='text-muted-foreground'>
-                          ({settings.oauthGithubClientSecretMasked})
-                        </span>
-                      )}
-                    </Label>
-                    <Input
-                      type='password'
-                      placeholder='Leave blank to keep'
-                      value={secretInputs.oauthGithubClientSecret}
-                      onChange={(e) =>
-                        setSecretInputs({
-                          ...secretInputs,
-                          oauthGithubClientSecret: e.target.value
-                        })
-                      }
-                    />
-                  </div>
-                  <div className='space-y-1'>
-                    <Label className='text-xs'>Google Client ID</Label>
-                    <Input
-                      value={settings.oauthGoogleClientId}
-                      onChange={(e) =>
-                        setSettings({ ...settings, oauthGoogleClientId: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className='space-y-1'>
-                    <Label className='text-xs'>
-                      Google Client Secret{' '}
-                      {settings.oauthGoogleClientSecretMasked && (
-                        <span className='text-muted-foreground'>
-                          ({settings.oauthGoogleClientSecretMasked})
-                        </span>
-                      )}
-                    </Label>
-                    <Input
-                      type='password'
-                      placeholder='Leave blank to keep'
-                      value={secretInputs.oauthGoogleClientSecret}
-                      onChange={(e) =>
-                        setSecretInputs({
-                          ...secretInputs,
-                          oauthGoogleClientSecret: e.target.value
-                        })
-                      }
-                    />
-                  </div>
-
-                  <div className='space-y-3 border-t pt-3 sm:col-span-2'>
-                    <div className='flex items-center justify-between gap-3'>
-                      <div className='space-y-0.5'>
-                        <Label className='text-xs font-medium'>
-                          Require GitHub Developer Verification
-                        </Label>
-                        <p className='text-muted-foreground text-[11px]'>
-                          Users must verify a GitHub account (strict 1:1 binding) before completing
-                          sign-in or registering domains. Non-GitHub sign-ins will be prompted to
-                          verify GitHub.
-                        </p>
-                      </div>
-                      <Switch
-                        checked={Boolean(settings.requireGithubVerify)}
-                        onCheckedChange={(v) =>
-                          setSettings({ ...settings, requireGithubVerify: v })
-                        }
-                      />
-                    </div>
-                    <div className='space-y-1'>
-                      <Label className='text-xs'>
-                        Minimum GitHub Account Age (months, 0 = no minimum)
+                <CardContent className='space-y-3'>
+                  <div className='flex items-center justify-between gap-3'>
+                    <div className='space-y-0.5'>
+                      <Label className='text-xs font-medium'>
+                        Require GitHub Developer Verification
                       </Label>
-                      <Input
-                        type='number'
-                        min={0}
-                        max={120}
-                        value={settings.githubMinAgeMonths ?? 0}
-                        onChange={(e) =>
-                          setSettings({
-                            ...settings,
-                            githubMinAgeMonths: Math.max(0, Number(e.target.value) || 0)
-                          })
-                        }
-                        className='w-32 text-xs'
-                      />
+                      <p className='text-muted-foreground text-[11px]'>
+                        Users must verify a GitHub account (strict 1:1 binding) before completing
+                        sign-in or registering domains. Non-GitHub sign-ins will be prompted to
+                        verify GitHub.
+                      </p>
                     </div>
+                    <Switch
+                      checked={Boolean(settings.requireGithubVerify)}
+                      onCheckedChange={(v) => setSettings({ ...settings, requireGithubVerify: v })}
+                    />
+                  </div>
+                  <div className='space-y-1'>
+                    <Label className='text-xs'>
+                      Minimum GitHub Account Age (months, 0 = no minimum)
+                    </Label>
+                    <Input
+                      type='number'
+                      min={0}
+                      max={120}
+                      value={settings.githubMinAgeMonths ?? 0}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          githubMinAgeMonths: Math.max(0, Number(e.target.value) || 0)
+                        })
+                      }
+                      className='w-32 text-xs'
+                    />
                   </div>
                 </CardContent>
               </Card>

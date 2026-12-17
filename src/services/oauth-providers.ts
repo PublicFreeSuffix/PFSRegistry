@@ -1,0 +1,525 @@
+import crypto from 'node:crypto';
+import { asc, eq } from 'drizzle-orm';
+import { getDb } from '@/db';
+import { oauthProviders } from '@/db/schema';
+import { decryptSecret, encryptSecret, maskSecret } from '@/core/crypto/secrets';
+import { getSetting } from '@/services/settings';
+
+export type OAuthProviderKind = 'seus' | 'github' | 'google' | 'oidc';
+
+export interface PublicOAuthProviderItem {
+  slug: string;
+  name: string;
+  kind: OAuthProviderKind;
+  logoDataUrl: string | null;
+}
+
+export interface ResolvedOAuthProvider {
+  id: string;
+  slug: string;
+  name: string;
+  kind: OAuthProviderKind;
+  issuerUrl: string;
+  authorizationUrl: string;
+  tokenUrl: string;
+  userInfoUrl: string;
+  scopes: string;
+  clientId: string;
+  clientSecret: string;
+  logoDataUrl: string | null;
+  usePkce: boolean;
+  enabled: boolean;
+}
+
+export interface AdminOAuthProviderView {
+  id: string;
+  slug: string;
+  name: string;
+  kind: OAuthProviderKind;
+  issuerUrl: string;
+  authorizationUrl: string;
+  tokenUrl: string;
+  userInfoUrl: string;
+  scopes: string;
+  clientId: string;
+  clientSecretMasked: string;
+  hasClientSecret: boolean;
+  logoDataUrl: string | null;
+  usePkce: boolean;
+  enabled: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const OAUTH_PROVIDER_PRESETS: Record<
+  OAuthProviderKind,
+  {
+    slug: string;
+    name: string;
+    issuerUrl: string;
+    authorizationUrl: string;
+    tokenUrl: string;
+    userInfoUrl: string;
+    scopes: string;
+    usePkce: boolean;
+  }
+> = {
+  seus: {
+    slug: 'seus',
+    name: 'SEUS',
+    issuerUrl: 'https://s.eus',
+    authorizationUrl: 'https://s.eus/oauth/authorize',
+    tokenUrl: 'https://s.eus/api/oauth/token',
+    userInfoUrl: 'https://s.eus/api/oauth/userinfo',
+    scopes: 'openid profile email',
+    usePkce: true
+  },
+  github: {
+    slug: 'github',
+    name: 'GitHub',
+    issuerUrl: 'https://github.com',
+    authorizationUrl: 'https://github.com/login/oauth/authorize',
+    tokenUrl: 'https://github.com/login/oauth/access_token',
+    userInfoUrl: 'https://api.github.com/user',
+    scopes: 'read:user user:email',
+    usePkce: false
+  },
+  google: {
+    slug: 'google',
+    name: 'Google',
+    issuerUrl: 'https://accounts.google.com',
+    authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: 'https://oauth2.googleapis.com/token',
+    userInfoUrl: 'https://www.googleapis.com/oauth2/v3/userinfo',
+    scopes: 'openid email profile',
+    usePkce: true
+  },
+  oidc: {
+    slug: '',
+    name: '',
+    issuerUrl: '',
+    authorizationUrl: '',
+    tokenUrl: '',
+    userInfoUrl: '',
+    scopes: 'openid profile email',
+    usePkce: true
+  }
+};
+
+export function normalizeProviderSlug(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+}
+
+const DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,([A-Za-z0-9+/=]+)$/;
+const MAX_LOGO_DATA_URL_LEN = 200_000;
+
+export function validateLogoDataUrl(raw: string | null | undefined): string | null {
+  if (!raw || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  if (trimmed.length > MAX_LOGO_DATA_URL_LEN) {
+    throw new Error('Logo image is too large (max ~150KB).');
+  }
+  const match = DATA_URL_RE.exec(trimmed);
+  if (!match) {
+    throw new Error('Logo must be a valid PNG, JPEG, WebP, GIF, or SVG image.');
+  }
+  const mimeSubtype = match[1];
+  const base64Body = match[2];
+  if (mimeSubtype === 'svg+xml') {
+    const decoded = Buffer.from(base64Body, 'base64').toString('utf8');
+    if (
+      /<script[\s>]/i.test(decoded) ||
+      /javascript:/i.test(decoded) ||
+      /<foreignObject[\s>]/i.test(decoded) ||
+      /\son[a-z]+\s*=/i.test(decoded)
+    ) {
+      throw new Error('SVG logo contains disallowed active content.');
+    }
+  }
+  return trimmed;
+}
+
+export interface OidcDiscoveryResult {
+  issuer: string;
+  authorizationUrl: string;
+  tokenUrl: string;
+  userInfoUrl: string;
+  scopes: string;
+  usePkce: boolean;
+}
+
+export async function discoverOidcEndpoints(inputUrl: string): Promise<OidcDiscoveryResult> {
+  const cleaned = inputUrl.trim().replace(/\/+$/, '');
+  let parsed: URL;
+  try {
+    parsed = new URL(cleaned);
+  } catch {
+    throw new Error('Please enter a valid Provider URL (e.g. https://s.eus).');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Provider URL must start with https:// or http://.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === '169.254.169.254' || host.startsWith('169.254.') || host === '0.0.0.0') {
+    throw new Error('Provider URL host is not allowed.');
+  }
+
+  const discoveryUrl = parsed.pathname.endsWith('/.well-known/openid-configuration')
+    ? cleaned
+    : `${cleaned}/.well-known/openid-configuration`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(discoveryUrl, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      throw new Error(`Discovery endpoint returned HTTP ${res.status} (${discoveryUrl})`);
+    }
+    const doc = (await res.json()) as {
+      issuer?: string;
+      authorization_endpoint?: string;
+      token_endpoint?: string;
+      userinfo_endpoint?: string;
+      scopes_supported?: string[];
+      code_challenge_methods_supported?: string[];
+    };
+
+    if (!doc.authorization_endpoint || !doc.token_endpoint) {
+      throw new Error('Discovery document is missing authorization_endpoint or token_endpoint.');
+    }
+
+    const supportedScopes = Array.isArray(doc.scopes_supported) ? doc.scopes_supported : [];
+    const preferredScopes = ['openid', 'profile', 'email'].filter((s) =>
+      supportedScopes.length > 0 ? supportedScopes.includes(s) : true
+    );
+    const scopes = preferredScopes.length > 0 ? preferredScopes.join(' ') : 'openid profile email';
+    const usePkce =
+      !Array.isArray(doc.code_challenge_methods_supported) ||
+      doc.code_challenge_methods_supported.includes('S256');
+
+    return {
+      issuer: (doc.issuer || cleaned).replace(/\/+$/, ''),
+      authorizationUrl: doc.authorization_endpoint,
+      tokenUrl: doc.token_endpoint,
+      userInfoUrl: doc.userinfo_endpoint || '',
+      scopes,
+      usePkce
+    };
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('OIDC discovery timed out after 8 seconds.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function safeDecryptSecret(raw: string): string {
+  if (!raw) return '';
+  try {
+    return decryptSecret(raw);
+  } catch {
+    return raw;
+  }
+}
+
+function getLegacyBuiltInProvider(slug: 'github' | 'google'): ResolvedOAuthProvider | null {
+  if (slug === 'github') {
+    const clientId = getSetting('oauth.github.clientId') || process.env.GITHUB_CLIENT_ID || '';
+    const clientSecret =
+      getSetting('oauth.github.clientSecret') || process.env.GITHUB_CLIENT_SECRET || '';
+    if (!clientId || !clientSecret) return null;
+    const preset = OAUTH_PROVIDER_PRESETS.github;
+    return {
+      id: 'legacy-github',
+      slug: 'github',
+      name: preset.name,
+      kind: 'github',
+      issuerUrl: preset.issuerUrl,
+      authorizationUrl: preset.authorizationUrl,
+      tokenUrl: preset.tokenUrl,
+      userInfoUrl: preset.userInfoUrl,
+      scopes: preset.scopes,
+      clientId,
+      clientSecret,
+      logoDataUrl: null,
+      usePkce: false,
+      enabled: true
+    };
+  }
+  const clientId = getSetting('oauth.google.clientId') || process.env.GOOGLE_CLIENT_ID || '';
+  const clientSecret =
+    getSetting('oauth.google.clientSecret') || process.env.GOOGLE_CLIENT_SECRET || '';
+  if (!clientId || !clientSecret) return null;
+  const preset = OAUTH_PROVIDER_PRESETS.google;
+  return {
+    id: 'legacy-google',
+    slug: 'google',
+    name: preset.name,
+    kind: 'google',
+    issuerUrl: preset.issuerUrl,
+    authorizationUrl: preset.authorizationUrl,
+    tokenUrl: preset.tokenUrl,
+    userInfoUrl: preset.userInfoUrl,
+    scopes: preset.scopes,
+    clientId,
+    clientSecret,
+    logoDataUrl: null,
+    usePkce: true,
+    enabled: true
+  };
+}
+
+/**
+ * Returns all enabled, configured OAuth providers for the public Sign-In UI.
+ * Seamlessly includes legacy GitHub/Google settings if not yet overridden in `oauth_providers`.
+ */
+export function listActiveOAuthProviders(): PublicOAuthProviderItem[] {
+  const result: PublicOAuthProviderItem[] = [];
+  const seenSlugs = new Set<string>();
+
+  try {
+    const db = getDb();
+    const rows = db
+      .select()
+      .from(oauthProviders)
+      .orderBy(asc(oauthProviders.sortOrder), asc(oauthProviders.createdAt))
+      .all();
+
+    for (const r of rows) {
+      seenSlugs.add(r.slug);
+      if (!r.enabled || !r.clientId.trim()) continue;
+      result.push({
+        slug: r.slug,
+        name: r.name,
+        kind: r.kind,
+        logoDataUrl: r.logoDataUrl ?? null
+      });
+    }
+  } catch {
+    // Table may not exist yet in early test contexts
+  }
+
+  for (const legacySlug of ['github', 'google'] as const) {
+    if (seenSlugs.has(legacySlug)) continue;
+    const legacy = getLegacyBuiltInProvider(legacySlug);
+    if (legacy) {
+      result.push({
+        slug: legacy.slug,
+        name: legacy.name,
+        kind: legacy.kind,
+        logoDataUrl: null
+      });
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Resolves a single enabled OAuth provider by slug (with decrypted secret) for OAuth start/callback.
+ */
+export function resolveOAuthProviderBySlug(rawSlug: string): ResolvedOAuthProvider | null {
+  const slug = normalizeProviderSlug(rawSlug);
+  if (!slug) return null;
+
+  try {
+    const db = getDb();
+    const row = db.select().from(oauthProviders).where(eq(oauthProviders.slug, slug)).get();
+    if (row) {
+      if (!row.enabled || !row.clientId.trim()) return null;
+      return {
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        kind: row.kind,
+        issuerUrl: row.issuerUrl,
+        authorizationUrl: row.authorizationUrl,
+        tokenUrl: row.tokenUrl,
+        userInfoUrl: row.userInfoUrl,
+        scopes: row.scopes,
+        clientId: row.clientId.trim(),
+        clientSecret: safeDecryptSecret(row.clientSecret),
+        logoDataUrl: row.logoDataUrl ?? null,
+        usePkce: row.usePkce,
+        enabled: row.enabled
+      };
+    }
+  } catch {
+    // fallback below
+  }
+
+  if (slug === 'github' || slug === 'google') {
+    return getLegacyBuiltInProvider(slug);
+  }
+  return null;
+}
+
+export function listOAuthProvidersForAdmin(): AdminOAuthProviderView[] {
+  const db = getDb();
+  const rows = db
+    .select()
+    .from(oauthProviders)
+    .orderBy(asc(oauthProviders.sortOrder), asc(oauthProviders.createdAt))
+    .all();
+
+  return rows.map((r) => {
+    const plainSecret = safeDecryptSecret(r.clientSecret);
+    return {
+      id: r.id,
+      slug: r.slug,
+      name: r.name,
+      kind: r.kind,
+      issuerUrl: r.issuerUrl,
+      authorizationUrl: r.authorizationUrl,
+      tokenUrl: r.tokenUrl,
+      userInfoUrl: r.userInfoUrl,
+      scopes: r.scopes,
+      clientId: r.clientId,
+      clientSecretMasked: maskSecret(plainSecret),
+      hasClientSecret: Boolean(plainSecret),
+      logoDataUrl: r.logoDataUrl ?? null,
+      usePkce: r.usePkce,
+      enabled: r.enabled,
+      sortOrder: r.sortOrder,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString()
+    };
+  });
+}
+
+export interface UpsertOAuthProviderInput {
+  slug: string;
+  name: string;
+  kind: OAuthProviderKind;
+  issuerUrl?: string;
+  authorizationUrl: string;
+  tokenUrl: string;
+  userInfoUrl: string;
+  scopes?: string;
+  clientId: string;
+  clientSecret?: string;
+  logoDataUrl?: string | null;
+  usePkce?: boolean;
+  enabled?: boolean;
+  sortOrder?: number;
+}
+
+export function createOAuthProvider(input: UpsertOAuthProviderInput): AdminOAuthProviderView {
+  const db = getDb();
+  const slug = normalizeProviderSlug(input.slug || input.name);
+  if (!slug) {
+    throw new Error('Provider slug must contain lowercase letters, numbers, or hyphens.');
+  }
+  const existing = db.select().from(oauthProviders).where(eq(oauthProviders.slug, slug)).get();
+  if (existing) {
+    throw new Error(`An OAuth provider with slug "${slug}" already exists.`);
+  }
+
+  const logoDataUrl = validateLogoDataUrl(input.logoDataUrl);
+  const now = new Date();
+  const id = crypto.randomUUID();
+  const encryptedSecret = input.clientSecret?.trim()
+    ? encryptSecret(input.clientSecret.trim())
+    : '';
+
+  db.insert(oauthProviders)
+    .values({
+      id,
+      slug,
+      name: input.name.trim(),
+      kind: input.kind,
+      issuerUrl: (input.issuerUrl || '').trim().replace(/\/+$/, ''),
+      authorizationUrl: input.authorizationUrl.trim(),
+      tokenUrl: input.tokenUrl.trim(),
+      userInfoUrl: input.userInfoUrl.trim(),
+      scopes: (input.scopes || 'openid profile email').trim(),
+      clientId: input.clientId.trim(),
+      clientSecret: encryptedSecret,
+      logoDataUrl,
+      usePkce: input.usePkce ?? input.kind !== 'github',
+      enabled: input.enabled ?? true,
+      sortOrder: input.sortOrder ?? 100,
+      createdAt: now,
+      updatedAt: now
+    })
+    .run();
+
+  return listOAuthProvidersForAdmin().find((p) => p.id === id)!;
+}
+
+export function updateOAuthProvider(
+  id: string,
+  patch: Partial<UpsertOAuthProviderInput>
+): AdminOAuthProviderView {
+  const db = getDb();
+  const existing = db.select().from(oauthProviders).where(eq(oauthProviders.id, id)).get();
+  if (!existing) {
+    throw new Error('OAuth provider not found.');
+  }
+
+  const nextSlug = patch.slug !== undefined ? normalizeProviderSlug(patch.slug) : existing.slug;
+  if (!nextSlug) {
+    throw new Error('Provider slug is invalid.');
+  }
+  if (nextSlug !== existing.slug) {
+    const conflict = db
+      .select()
+      .from(oauthProviders)
+      .where(eq(oauthProviders.slug, nextSlug))
+      .get();
+    if (conflict && conflict.id !== id) {
+      throw new Error(`An OAuth provider with slug "${nextSlug}" already exists.`);
+    }
+  }
+
+  const updateValues: Partial<typeof oauthProviders.$inferInsert> = {
+    slug: nextSlug,
+    updatedAt: new Date()
+  };
+
+  if (patch.name !== undefined) updateValues.name = patch.name.trim();
+  if (patch.kind !== undefined) updateValues.kind = patch.kind;
+  if (patch.issuerUrl !== undefined) {
+    updateValues.issuerUrl = patch.issuerUrl.trim().replace(/\/+$/, '');
+  }
+  if (patch.authorizationUrl !== undefined) {
+    updateValues.authorizationUrl = patch.authorizationUrl.trim();
+  }
+  if (patch.tokenUrl !== undefined) updateValues.tokenUrl = patch.tokenUrl.trim();
+  if (patch.userInfoUrl !== undefined) updateValues.userInfoUrl = patch.userInfoUrl.trim();
+  if (patch.scopes !== undefined) updateValues.scopes = patch.scopes.trim();
+  if (patch.clientId !== undefined) updateValues.clientId = patch.clientId.trim();
+  if (patch.clientSecret && patch.clientSecret.trim().length > 0) {
+    updateValues.clientSecret = encryptSecret(patch.clientSecret.trim());
+  }
+  if (patch.logoDataUrl !== undefined) {
+    updateValues.logoDataUrl = validateLogoDataUrl(patch.logoDataUrl);
+  }
+  if (patch.usePkce !== undefined) updateValues.usePkce = patch.usePkce;
+  if (patch.enabled !== undefined) updateValues.enabled = patch.enabled;
+  if (patch.sortOrder !== undefined) updateValues.sortOrder = patch.sortOrder;
+
+  db.update(oauthProviders).set(updateValues).where(eq(oauthProviders.id, id)).run();
+
+  return listOAuthProvidersForAdmin().find((p) => p.id === id)!;
+}
+
+export function deleteOAuthProvider(id: string): void {
+  const db = getDb();
+  const existing = db.select().from(oauthProviders).where(eq(oauthProviders.id, id)).get();
+  if (!existing) {
+    throw new Error('OAuth provider not found.');
+  }
+  db.delete(oauthProviders).where(eq(oauthProviders.id, id)).run();
+}

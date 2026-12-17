@@ -4,7 +4,7 @@ export interface AppEventMap {
     email: string;
     name: string;
     quota: number;
-    provider: 'github' | 'google' | 'setup';
+    provider: string;
     ipAddress?: string;
   };
   'referral.completed': {

@@ -1,11 +1,8 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { generateToken } from '@/core/crypto/secrets';
-import {
-  buildOAuthAuthorizeUrl,
-  getOAuthProviderConfig,
-  type OAuthProvider
-} from '@/core/auth/oauth';
+import { buildOAuthAuthorizeUrl, generatePkcePair } from '@/core/auth/oauth';
+import { resolveOAuthProviderBySlug } from '@/services/oauth-providers';
 import { checkRequestRateLimit } from '@/core/net/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -18,29 +15,24 @@ function resolveOrigin(req: Request): string {
 }
 
 export async function GET(req: Request, context: { params: Promise<{ provider: string }> }) {
+  const origin = resolveOrigin(req);
   const rl = checkRequestRateLimit(req, 'auth.oauth');
   if (!rl.allowed) {
-    return NextResponse.redirect(new URL('/auth/signin?error=rate_limited', resolveOrigin(req)));
+    return NextResponse.redirect(new URL('/auth/signin?error=rate_limited', origin));
   }
 
   const { provider: rawProvider } = await context.params;
-  if (rawProvider !== 'github' && rawProvider !== 'google') {
-    return NextResponse.json({ error: 'Unsupported OAuth provider' }, { status: 400 });
-  }
-  const provider: OAuthProvider = rawProvider;
-
-  const config = getOAuthProviderConfig(provider);
-  const origin = resolveOrigin(req);
-  if (!config) {
-    return NextResponse.redirect(new URL(`/auth/signin?error=provider_not_configured`, origin));
+  const provider = resolveOAuthProviderBySlug(rawProvider);
+  if (!provider) {
+    return NextResponse.redirect(new URL('/auth/signin?error=provider_not_configured', origin));
   }
 
   const url = new URL(req.url);
   const inviteCode = url.searchParams.get('ref')?.trim().toUpperCase() || '';
   const mode =
-    url.searchParams.get('mode') === 'verify' && provider === 'github' ? 'verify' : 'login';
+    url.searchParams.get('mode') === 'verify' && provider.kind === 'github' ? 'verify' : 'login';
   const state = generateToken(24);
-  const redirectUri = `${origin}/api/auth/callback/${provider}`;
+  const redirectUri = `${origin}/api/auth/callback/${provider.slug}`;
 
   const cookieStore = await cookies();
   cookieStore.set('pfs_oauth_state', state, {
@@ -50,6 +42,21 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
     path: '/',
     maxAge: 600
   });
+
+  let codeChallenge: string | undefined;
+  if (provider.usePkce) {
+    const pkce = generatePkcePair();
+    codeChallenge = pkce.codeChallenge;
+    cookieStore.set('pfs_oauth_pkce', pkce.codeVerifier, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 600
+    });
+  } else {
+    cookieStore.delete('pfs_oauth_pkce');
+  }
 
   if (mode === 'verify') {
     cookieStore.set('pfs_oauth_mode', 'verify', {
@@ -75,9 +82,9 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
 
   const authorizeUrl = buildOAuthAuthorizeUrl({
     provider,
-    clientId: config.clientId,
     redirectUri,
-    state
+    state,
+    codeChallenge
   });
 
   return NextResponse.redirect(authorizeUrl);

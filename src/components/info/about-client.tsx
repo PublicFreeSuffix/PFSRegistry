@@ -56,8 +56,8 @@ export function AboutClient({
           </CardTitle>
           <p className='text-muted-foreground text-xs leading-relaxed'>
             {isZh
-              ? `${vars.brandName}（${vars.siteUrl}）是一项面向全球个人创作者、学生与独立开发者的公益免费域名项目。我们相信，拥有一个简洁、体面且由自己掌控解析的专属域名，不应当被高昂的年费或信用卡门槛所阻挡。`
-              : `${vars.brandName} (${vars.siteUrl}) is a public-benefit free domain initiative for independent creators, students, and builders worldwide. We believe a clean, memorable domain with full DNS freedom should be accessible to everyone without paywalls.`}
+              ? `${vars.brandName}${site.homepageUrl.trim() ? `（${site.homepageUrl.trim()}）` : ''}是一项面向全球个人创作者、学生与独立开发者的公益免费域名项目。我们相信，拥有一个简洁、体面且由自己掌控解析的专属域名，不应当被高昂的年费或信用卡门槛所阻挡。`
+              : `${vars.brandName}${site.homepageUrl.trim() ? ` (${site.homepageUrl.trim()})` : ''} is a public-benefit free domain initiative for independent creators, students, and builders worldwide. We believe a clean, memorable domain with full DNS freedom should be accessible to everyone without paywalls.`}
           </p>
         </CardHeader>
         <CardContent className='grid grid-cols-2 gap-3 border-t pt-3 text-center'>
@@ -112,20 +112,22 @@ export function AboutClient({
         <CardContent className='space-y-2.5 p-4 text-xs'>
           <div className='font-semibold'>{isZh ? '品牌与合规信息' : 'Brand & Governance'}</div>
           <div className='text-muted-foreground space-y-1.5'>
-            <div className='flex items-center gap-2'>
-              <Globe className='h-3.5 w-3.5 shrink-0' />
-              <span>
-                {isZh ? '官方网站：' : 'Official Website: '}
-                <a
-                  href={vars.siteUrl}
-                  target='_blank'
-                  rel='noopener noreferrer'
-                  className='text-primary hover:underline'
-                >
-                  {vars.siteUrl}
-                </a>
-              </span>
-            </div>
+            {site.homepageUrl.trim() && (
+              <div className='flex items-center gap-2'>
+                <Globe className='h-3.5 w-3.5 shrink-0' />
+                <span>
+                  {isZh ? '官方网站：' : 'Official Website: '}
+                  <a
+                    href={site.homepageUrl.trim()}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    className='text-primary hover:underline'
+                  >
+                    {site.homepageUrl.trim()}
+                  </a>
+                </span>
+              </div>
+            )}
             <div className='flex items-center gap-2'>
               <Mail className='h-3.5 w-3.5 shrink-0' />
               <span>

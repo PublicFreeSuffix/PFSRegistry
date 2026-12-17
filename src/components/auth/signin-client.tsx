@@ -3,14 +3,16 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Github, Mail, ShieldCheck, AlertCircle } from 'lucide-react';
+import { ShieldCheck, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { useI18n } from '@/components/i18n/i18n-provider';
+import { OAuthProviderIcon } from '@/components/auth/oauth-provider-icon';
 import type { PublicSiteConfig } from '@/services/settings';
+import type { PublicOAuthProviderItem } from '@/services/oauth-providers';
 
 export function SignInClient({ site }: { site: PublicSiteConfig }) {
   const { dict } = useI18n();
@@ -26,11 +28,23 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
 
-  const startOAuth = (provider: 'github' | 'google') => {
+  const providers: PublicOAuthProviderItem[] =
+    site.oauthProviderList && site.oauthProviderList.length > 0
+      ? site.oauthProviderList
+      : [
+          ...(site.oauthProviders.github
+            ? [{ slug: 'github', name: 'GitHub', kind: 'github' as const, logoDataUrl: null }]
+            : []),
+          ...(site.oauthProviders.google
+            ? [{ slug: 'google', name: 'Google', kind: 'google' as const, logoDataUrl: null }]
+            : [])
+        ];
+
+  const startOAuth = (slug: string) => {
     const qs = new URLSearchParams();
     if (inviteCode.trim()) qs.set('ref', inviteCode.trim().toUpperCase());
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    window.location.href = `/api/auth/oauth/${provider}${suffix}`;
+    window.location.href = `/api/auth/oauth/${encodeURIComponent(slug)}${suffix}`;
   };
 
   const handleAdminLogin = async (e: React.FormEvent) => {
@@ -102,46 +116,39 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
                 maxLength={16}
               />
               {site.inviteOnlyMode && (
-                <p className='text-xs text-amber-600 dark:text-amber-400'>
-                  {dict.auth.inviteOnlyNotice}
-                </p>
+                <p className='text-muted-foreground text-xs'>{dict.auth.inviteOnlyNotice}</p>
               )}
             </div>
           )}
 
-          <div className='space-y-2.5'>
-            {site.oauthProviders.github && (
-              <Button
-                type='button'
-                variant='outline'
-                className='w-full justify-center gap-2'
-                onClick={() => startOAuth('github')}
-              >
-                <Github className='h-4 w-4' />
-                {dict.auth.continueGithub}
-              </Button>
-            )}
-
-            {site.oauthProviders.google && (
-              <Button
-                type='button'
-                variant='outline'
-                className='w-full justify-center gap-2'
-                onClick={() => startOAuth('google')}
-              >
-                <Mail className='h-4 w-4' />
-                {dict.auth.continueGoogle}
-              </Button>
-            )}
-
-            {!site.oauthProviders.github && !site.oauthProviders.google && (
-              <p className='text-muted-foreground rounded-lg border border-dashed p-3 text-center text-xs'>
-                {dict.auth.noProviders}
-              </p>
-            )}
-          </div>
-
-          <p className='text-muted-foreground text-center text-xs'>{dict.auth.oauthOnlyNote}</p>
+          {/* Clean Icon + Text OAuth Buttons */}
+          {providers.length > 0 ? (
+            <div
+              className={`grid gap-2.5 ${providers.length >= 2 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}
+            >
+              {providers.map((p) => (
+                <Button
+                  key={p.slug}
+                  type='button'
+                  variant='outline'
+                  className='h-10 w-full cursor-pointer justify-center gap-2 font-medium'
+                  onClick={() => startOAuth(p.slug)}
+                >
+                  <OAuthProviderIcon
+                    kind={p.kind}
+                    name={p.name}
+                    logoDataUrl={p.logoDataUrl}
+                    className='h-4 w-4'
+                  />
+                  <span className='truncate'>{p.name}</span>
+                </Button>
+              ))}
+            </div>
+          ) : (
+            <p className='text-muted-foreground rounded-lg border border-dashed p-3 text-center text-xs'>
+              {dict.auth.noProviders}
+            </p>
+          )}
 
           <p className='text-muted-foreground text-center text-[11px] leading-relaxed'>
             By signing in, you agree to our{' '}
@@ -165,7 +172,7 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
             <button
               type='button'
               onClick={() => setShowAdmin((v) => !v)}
-              className='text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-xs transition-colors'
+              className='text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1.5 text-xs transition-colors'
             >
               <ShieldCheck className='h-3.5 w-3.5' />
               {dict.auth.adminSignInToggle}
