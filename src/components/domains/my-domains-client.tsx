@@ -9,11 +9,14 @@ import {
   Copy,
   ExternalLink,
   Globe,
+  MailWarning,
   Plus,
   RefreshCw,
   Search,
   Server,
-  UserCheck
+  ShieldBan,
+  UserCheck,
+  Globe2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -363,6 +366,38 @@ export function MyDomainsClient({
               style={{ width: `${quotaPct}%` }}
             />
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Usage Notice */}
+      <Card className='border-amber-500/40 bg-amber-500/[0.04]'>
+        <CardContent className='space-y-2 p-3.5'>
+          <div className='flex items-center gap-1.5'>
+            <AlertTriangle className='h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400' />
+            <span className='text-xs font-semibold text-amber-600 dark:text-amber-400'>
+              {dict.domains.noticeTitle}
+            </span>
+          </div>
+          <ul className='space-y-1.5'>
+            <li className='flex items-start gap-2'>
+              <MailWarning className='text-muted-foreground mt-0.5 h-3 w-3 shrink-0' />
+              <span className='text-muted-foreground text-[11px] leading-relaxed'>
+                {dict.domains.noticeItem1}
+              </span>
+            </li>
+            <li className='flex items-start gap-2'>
+              <Globe2 className='text-muted-foreground mt-0.5 h-3 w-3 shrink-0' />
+              <span className='text-muted-foreground text-[11px] leading-relaxed'>
+                {dict.domains.noticeItem2}
+              </span>
+            </li>
+            <li className='flex items-start gap-2'>
+              <ShieldBan className='text-muted-foreground mt-0.5 h-3 w-3 shrink-0' />
+              <span className='text-muted-foreground text-[11px] leading-relaxed'>
+                {dict.domains.noticeItem3}
+              </span>
+            </li>
+          </ul>
         </CardContent>
       </Card>
 

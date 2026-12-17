@@ -153,6 +153,11 @@ export const zhCN: Dictionary = {
   },
   domains: {
     title: '我的域名',
+    noticeTitle: '域名使用须知',
+    noticeItem1: '注册后请查收 WHOIS 邮箱验证邮件，并在 7 天内完成验证，逾期未验证的域名将被暂停。',
+    noticeItem2:
+      '申请后请尽快部署网页内容（需支持 HTTPS 并可正常访问），访问检查失败将被判定为闲置域名而暂停，请按需申请。',
+    noticeItem3: '托管违反 AUP（可接受使用政策）或注册协议的内容，将被直接封禁且不提供申诉机会。',
     empty: '您还没有注册任何域名。',
     registerFirst: '去查询并注册第一个免费域名',
     expiresAt: '到期时间',

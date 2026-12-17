@@ -155,6 +155,13 @@ export const en = {
   },
   domains: {
     title: 'My Domains',
+    noticeTitle: 'Domain usage notice',
+    noticeItem1:
+      'After registration, watch for the WHOIS verification email and complete it within 7 days — unverified domains will be suspended.',
+    noticeItem2:
+      'Deploy real web content promptly after applying (must be reachable over HTTPS with a normal response). Domains that fail the access check are treated as idle and suspended — register only what you need.',
+    noticeItem3:
+      'Content that violates the AUP (Acceptable Use Policy) or the registration agreement will be banned outright with no appeal.',
     empty: 'You have not registered any domains yet.',
     registerFirst: 'Find your first free domain',
     expiresAt: 'Expires',

@@ -154,6 +154,13 @@ export const ko: Dictionary = {
   },
   domains: {
     title: '내 도메인',
+    noticeTitle: '도메인 이용 안내',
+    noticeItem1:
+      '등록 후 WHOIS 인증 이메일을 확인하고 7일 이내에 인증을 완료하세요. 기한 내 인증되지 않은 도메인은 정지됩니다.',
+    noticeItem2:
+      '신청 후 가능한 한 빨리 웹 콘텐츠를 배포하세요(HTTPS 정상 접근 필요). 접근 확인에 실패한 도메인은 유휴 상태로 간주되어 정지됩니다. 필요한 만큼만 신청하세요.',
+    noticeItem3:
+      'AUP(이용 정책) 또는 등록 약관을 위반하는 콘텐츠는 이의 신청 기회 없이 즉시 차단됩니다.',
     empty: '아직 등록한 도메인이 없습니다.',
     registerFirst: '첫 무료 도메인 검색하기',
     expiresAt: '만료일',
