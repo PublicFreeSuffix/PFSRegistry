@@ -14,21 +14,40 @@ const SAMPLE_SITE: PublicSiteConfig = {
   telegramUrl: '',
   forumUrl: '',
   homepageUrl: 'https://acme-nic.org/',
-  oauthProviders: { github: true, google: true }
+  oauthProviders: { github: true, google: true },
+  requireGithubVerify: false,
+  githubMinAgeMonths: 0
 };
 
-describe('Legal & Compliance documents auto-substitution', () => {
-  const slugs: LegalDocSlug[] = ['terms', 'privacy', 'domain-registration', 'aup'];
+describe('Legal & Compliance documents auto-substitution (all 8 BigLaw docs)', () => {
+  const slugs: LegalDocSlug[] = [
+    'terms',
+    'privacy',
+    'domain-registration',
+    'aup',
+    'cookies',
+    'whois-policy',
+    'dispute-policy',
+    'disclaimer'
+  ];
 
-  it('substitutes brandName, siteUrl, and contactEmail with zero leftover template placeholders across all 4 docs in zh-CN and en', () => {
+  it('substitutes brandName, siteUrl, and contactEmail with zero leftover placeholders across all 8 docs in zh-CN and en', () => {
     for (const locale of ['zh-CN', 'en'] as const) {
-      expect(getLegalNavLinks(locale)).toHaveLength(4);
+      expect(getLegalNavLinks(locale)).toHaveLength(8);
       for (const slug of slugs) {
         const doc = getLegalDocument(slug, locale, SAMPLE_SITE);
+        expect(doc.docCode).toMatch(/^DOC-[A-Z]{3}-0[1-8]$/);
+        expect(doc.version).toBeTruthy();
+
         const fullText = [
           doc.title,
           doc.subtitle,
-          ...doc.sections.flatMap((s) => [s.heading, ...s.paragraphs, ...(s.bullets ?? [])])
+          ...doc.sections.flatMap((s) => [
+            s.heading,
+            ...s.paragraphs,
+            ...(s.bullets ?? []),
+            ...(s.table ? [...s.table.headers, ...s.table.rows.flat()] : [])
+          ])
         ].join('\n');
 
         expect(fullText).toContain('Acme FreeNIC');
@@ -37,6 +56,14 @@ describe('Legal & Compliance documents auto-substitution', () => {
         expect(fullText).not.toMatch(/\{\{[^}]+\}\}/);
       }
     }
+  });
+
+  it('includes structured GDPR cookie inventory table in Cookie Policy', () => {
+    const zhCookies = getLegalDocument('cookies', 'zh-CN', SAMPLE_SITE);
+    const inv = zhCookies.sections.find((s) => s.id === 'inventory');
+    expect(inv?.table?.rows.length).toBeGreaterThanOrEqual(8);
+    expect(inv?.table?.rows.some((r) => r[0] === 'pfs_session')).toBe(true);
+    expect(inv?.table?.rows.some((r) => r[0] === 'pfs_cookie_consent')).toBe(true);
   });
 
   it('derives a sensible fallback contactEmail from siteUrl when contactEmail is empty', () => {

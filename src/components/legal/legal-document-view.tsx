@@ -2,9 +2,18 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Calendar, Globe, Mail, Scale } from 'lucide-react';
+import { ArrowLeft, Calendar, Globe, Mail, Printer, Scale } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
+} from '@/components/ui/table';
 import { useI18n } from '@/components/i18n/i18n-provider';
 import { getLegalDocument, getLegalNavLinks, type LegalDocSlug } from '@/core/legal/documents';
 import type { PublicSiteConfig } from '@/services/settings';
@@ -26,7 +35,7 @@ export function LegalDocumentView({
 
   return (
     <div className='space-y-5'>
-      <div className='flex items-center justify-between gap-2'>
+      <div className='flex flex-wrap items-center justify-between gap-2 print:hidden'>
         <Link
           href='/'
           className='text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-xs font-medium'
@@ -34,14 +43,26 @@ export function LegalDocumentView({
           <ArrowLeft className='h-3.5 w-3.5' />
           {dict.common.back}
         </Link>
-        <Badge variant='outline' className='gap-1 text-[11px]'>
-          <Scale className='h-3 w-3' />
-          {isZh ? '合规法律文件' : 'Legal & Compliance'}
-        </Badge>
+        <div className='flex items-center gap-2'>
+          <Badge variant='outline' className='gap-1 font-mono text-[11px]'>
+            <Scale className='h-3 w-3' />
+            {doc.docCode} · {doc.version}
+          </Badge>
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            className='h-7 gap-1 px-2.5 text-xs'
+            onClick={() => typeof window !== 'undefined' && window.print()}
+          >
+            <Printer className='h-3 w-3' />
+            {isZh ? '打印 / 导出 PDF' : 'Print / PDF'}
+          </Button>
+        </div>
       </div>
 
-      {/* Document switcher */}
-      <nav aria-label='Legal documents' className='flex flex-wrap gap-1.5'>
+      {/* Document switcher across all 8 legal pages */}
+      <nav aria-label='Legal documents' className='flex flex-wrap gap-1.5 print:hidden'>
         {navLinks.map((item) => {
           const active = item.slug === slug;
           return (
@@ -99,7 +120,7 @@ export function LegalDocumentView({
       </Card>
 
       {/* Quick Table of Contents */}
-      <Card>
+      <Card className='print:hidden'>
         <CardContent className='py-3'>
           <div className='text-muted-foreground mb-2 text-[11px] font-semibold uppercase tracking-wider'>
             {isZh ? '条款目录' : 'Table of Contents'}
@@ -138,6 +159,38 @@ export function LegalDocumentView({
                   <li key={idx}>{b}</li>
                 ))}
               </ul>
+            )}
+            {sec.table && (
+              <div className='overflow-x-auto rounded-lg border'>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      {sec.table.headers.map((h) => (
+                        <TableHead key={h} className='h-8 text-xs'>
+                          {h}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {sec.table.rows.map((row, rIdx) => (
+                      <TableRow key={rIdx}>
+                        {row.map((cell, cIdx) => (
+                          <TableCell
+                            key={cIdx}
+                            className={cn(
+                              'py-2 text-xs',
+                              cIdx === 0 && 'font-mono font-medium whitespace-nowrap'
+                            )}
+                          >
+                            {cell}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </section>
         ))}

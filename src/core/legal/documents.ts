@@ -1,7 +1,16 @@
 import type { Locale } from '@/core/i18n/types';
 import type { PublicSiteConfig } from '@/services/settings';
+import { EXTENDED_DOCS_EN, EXTENDED_DOCS_ZH } from './extended-documents';
 
-export type LegalDocSlug = 'terms' | 'privacy' | 'domain-registration' | 'aup';
+export type LegalDocSlug =
+  | 'terms'
+  | 'privacy'
+  | 'domain-registration'
+  | 'aup'
+  | 'cookies'
+  | 'whois-policy'
+  | 'dispute-policy'
+  | 'disclaimer';
 
 export interface LegalVariables {
   brandName: string;
@@ -11,15 +20,23 @@ export interface LegalVariables {
   effectiveDate: string;
 }
 
+export interface LegalTable {
+  headers: string[];
+  rows: string[][];
+}
+
 export interface LegalSection {
   id: string;
   heading: string;
   paragraphs: string[];
   bullets?: string[];
+  table?: LegalTable;
 }
 
 export interface LegalDocument {
   slug: LegalDocSlug;
+  docCode: string;
+  version: string;
   title: string;
   shortTitle: string;
   subtitle: string;
@@ -29,6 +46,7 @@ export interface LegalDocument {
 }
 
 export const LEGAL_EFFECTIVE_DATE = '2026-12-17';
+export const LEGAL_VERSION = 'v1.1';
 
 export function resolveLegalVariables(
   site: PublicSiteConfig,
@@ -77,18 +95,35 @@ function hydrateSections(sections: LegalSection[], vars: LegalVariables): LegalS
     ...sec,
     heading: interpolate(sec.heading, vars),
     paragraphs: sec.paragraphs.map((p) => interpolate(p, vars)),
-    ...(sec.bullets ? { bullets: sec.bullets.map((b) => interpolate(b, vars)) } : {})
+    ...(sec.bullets ? { bullets: sec.bullets.map((b) => interpolate(b, vars)) } : {}),
+    ...(sec.table
+      ? {
+          table: {
+            headers: sec.table.headers.map((h) => interpolate(h, vars)),
+            rows: sec.table.rows.map((row) => row.map((cell) => interpolate(cell, vars)))
+          }
+        }
+      : {})
   }));
 }
 
-interface RawDocSpec {
+type CoreLegalSlug = 'terms' | 'privacy' | 'domain-registration' | 'aup';
+
+const CORE_DOC_CODES: Record<CoreLegalSlug, string> = {
+  terms: 'DOC-TOS-01',
+  privacy: 'DOC-PRV-02',
+  'domain-registration': 'DOC-DRA-03',
+  aup: 'DOC-AUP-04'
+};
+
+interface CoreDocSpec {
   title: string;
   shortTitle: string;
   subtitle: string;
   sections: LegalSection[];
 }
 
-const DOCS_ZH: Record<LegalDocSlug, RawDocSpec> = {
+const DOCS_ZH: Record<CoreLegalSlug, CoreDocSpec> = {
   terms: {
     title: '用户服务协议',
     shortTitle: '服务协议',
@@ -474,7 +509,7 @@ const DOCS_ZH: Record<LegalDocSlug, RawDocSpec> = {
   }
 };
 
-const DOCS_EN: Record<LegalDocSlug, RawDocSpec> = {
+const DOCS_EN: Record<CoreLegalSlug, CoreDocSpec> = {
   terms: {
     title: 'Terms of Service',
     shortTitle: 'Terms of Service',
@@ -868,10 +903,23 @@ export function getLegalDocument(
   requestOrigin?: string
 ): LegalDocument {
   const vars = resolveLegalVariables(site, requestOrigin);
-  const catalog = locale === 'zh-CN' ? DOCS_ZH : DOCS_EN;
-  const spec = catalog[slug];
+  const isZh = locale === 'zh-CN';
+  const extCatalog = isZh ? EXTENDED_DOCS_ZH : EXTENDED_DOCS_EN;
+  const coreCatalog = isZh ? DOCS_ZH : DOCS_EN;
+
+  const isExtended =
+    slug === 'cookies' ||
+    slug === 'whois-policy' ||
+    slug === 'dispute-policy' ||
+    slug === 'disclaimer';
+
+  const spec = isExtended ? extCatalog[slug] : coreCatalog[slug];
+  const docCode = isExtended ? extCatalog[slug].docCode : CORE_DOC_CODES[slug];
+
   return {
     slug,
+    docCode,
+    version: LEGAL_VERSION,
     title: interpolate(spec.title, vars),
     shortTitle: interpolate(spec.shortTitle, vars),
     subtitle: interpolate(spec.subtitle, vars),
@@ -884,15 +932,25 @@ export function getLegalDocument(
 export function getLegalNavLinks(
   locale: Locale
 ): Array<{ slug: LegalDocSlug; href: string; label: string }> {
-  const catalog = locale === 'zh-CN' ? DOCS_ZH : DOCS_EN;
+  const isZh = locale === 'zh-CN';
+  const core = isZh ? DOCS_ZH : DOCS_EN;
+  const ext = isZh ? EXTENDED_DOCS_ZH : EXTENDED_DOCS_EN;
   return [
-    { slug: 'terms', href: '/legal/terms', label: catalog.terms.shortTitle },
-    { slug: 'privacy', href: '/legal/privacy', label: catalog.privacy.shortTitle },
+    { slug: 'terms', href: '/legal/terms', label: core.terms.shortTitle },
+    { slug: 'privacy', href: '/legal/privacy', label: core.privacy.shortTitle },
     {
       slug: 'domain-registration',
       href: '/legal/domain-registration',
-      label: catalog['domain-registration'].shortTitle
+      label: core['domain-registration'].shortTitle
     },
-    { slug: 'aup', href: '/legal/aup', label: catalog.aup.shortTitle }
+    { slug: 'aup', href: '/legal/aup', label: core.aup.shortTitle },
+    { slug: 'cookies', href: '/legal/cookies', label: ext.cookies.shortTitle },
+    { slug: 'whois-policy', href: '/legal/whois-policy', label: ext['whois-policy'].shortTitle },
+    {
+      slug: 'dispute-policy',
+      href: '/legal/dispute-policy',
+      label: ext['dispute-policy'].shortTitle
+    },
+    { slug: 'disclaimer', href: '/legal/disclaimer', label: ext.disclaimer.shortTitle }
   ];
 }

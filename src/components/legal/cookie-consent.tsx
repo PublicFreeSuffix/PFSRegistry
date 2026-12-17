@@ -142,8 +142,8 @@ export function CookieConsentProvider({ children }: { children: React.ReactNode 
                       我们使用严格必要的 Cookie
                       保障登录会话与防伪安全，并在获得您明确同意后使用可选偏好
                       Cookie。我们绝不出售您的数据，亦不运行跨站广告追踪。详情请参阅{' '}
-                      <Link href='/legal/privacy#cookies' className='text-primary underline'>
-                        隐私协议
+                      <Link href='/legal/cookies' className='text-primary underline'>
+                        Cookie 政策
                       </Link>
                       。
                     </>
@@ -152,8 +152,8 @@ export function CookieConsentProvider({ children }: { children: React.ReactNode 
                       We use strictly necessary cookies for authentication and security, and
                       optional preference cookies only with your explicit consent. We never sell
                       your data or run ad trackers. See our{' '}
-                      <Link href='/legal/privacy#cookies' className='text-primary underline'>
-                        Privacy Policy
+                      <Link href='/legal/cookies' className='text-primary underline'>
+                        Cookie Policy
                       </Link>
                       .
                     </>
