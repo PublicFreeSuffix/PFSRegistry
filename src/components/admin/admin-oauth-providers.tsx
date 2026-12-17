@@ -63,13 +63,20 @@ interface ProviderFormState {
   usePkce: boolean;
   enabled: boolean;
   sortOrder: number;
+  signupBonusQuota: number;
 }
 
 const PRESETS: Record<
   OAuthProviderKind,
   Omit<
     ProviderFormState,
-    'clientId' | 'clientSecret' | 'clientSecretMasked' | 'logoDataUrl' | 'enabled' | 'sortOrder'
+    | 'clientId'
+    | 'clientSecret'
+    | 'clientSecretMasked'
+    | 'logoDataUrl'
+    | 'enabled'
+    | 'sortOrder'
+    | 'signupBonusQuota'
   >
 > = {
   seus: {
@@ -172,7 +179,8 @@ export function AdminOAuthProvidersPanel({ publicAppUrl }: { publicAppUrl?: stri
       clientSecretMasked: '',
       logoDataUrl: null,
       enabled: true,
-      sortOrder: (providers.length + 1) * 10
+      sortOrder: (providers.length + 1) * 10,
+      signupBonusQuota: 0
     });
     setDialogOpen(true);
   };
@@ -194,7 +202,8 @@ export function AdminOAuthProvidersPanel({ publicAppUrl }: { publicAppUrl?: stri
       logoDataUrl: p.logoDataUrl,
       usePkce: p.usePkce,
       enabled: p.enabled,
-      sortOrder: p.sortOrder
+      sortOrder: p.sortOrder,
+      signupBonusQuota: p.signupBonusQuota
     });
     setDialogOpen(true);
   };
@@ -299,7 +308,8 @@ export function AdminOAuthProvidersPanel({ publicAppUrl }: { publicAppUrl?: stri
         logoDataUrl: form.logoDataUrl,
         usePkce: form.usePkce,
         enabled: form.enabled,
-        sortOrder: form.sortOrder
+        sortOrder: form.sortOrder,
+        signupBonusQuota: Math.max(0, Math.floor(form.signupBonusQuota || 0))
       };
 
       const url = form.id ? `/api/admin/oauth-providers/${form.id}` : '/api/admin/oauth-providers';
@@ -466,6 +476,15 @@ export function AdminOAuthProvidersPanel({ publicAppUrl }: { publicAppUrl?: stri
                                 <Badge variant='outline' className='h-4 px-1 text-[10px] uppercase'>
                                   {p.kind}
                                 </Badge>
+                                {p.signupBonusQuota > 0 && (
+                                  <Badge
+                                    variant='secondary'
+                                    className='h-4 px-1 text-[10px]'
+                                    title='Extra quota granted to users registering via this provider'
+                                  >
+                                    +{p.signupBonusQuota}
+                                  </Badge>
+                                )}
                               </div>
                               <div className='text-muted-foreground truncate font-mono text-[10px]'>
                                 /{p.slug} · {p.issuerUrl || p.authorizationUrl}
@@ -788,7 +807,7 @@ export function AdminOAuthProvidersPanel({ publicAppUrl }: { publicAppUrl?: stri
                     onChange={(e) => setForm({ ...form, userInfoUrl: e.target.value })}
                   />
                 </div>
-                <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
+                <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-3'>
                   <div className='space-y-1'>
                     <Label className='text-[11px]'>Scopes</Label>
                     <Input
@@ -809,7 +828,25 @@ export function AdminOAuthProvidersPanel({ publicAppUrl }: { publicAppUrl?: stri
                       onChange={(e) => setForm({ ...form, sortOrder: Number(e.target.value) || 0 })}
                     />
                   </div>
+                  <div className='space-y-1'>
+                    <Label className='text-[11px]'>Signup Bonus Quota</Label>
+                    <Input
+                      className='h-8 font-mono text-xs'
+                      type='number'
+                      min={0}
+                      max={100000}
+                      value={form.signupBonusQuota}
+                      onChange={(e) =>
+                        setForm({ ...form, signupBonusQuota: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </div>
                 </div>
+                <p className='text-muted-foreground text-[10px] leading-snug'>
+                  Signup Bonus Quota: extra domain registration quota granted to users who REGISTER
+                  via this provider, stacked on top of the invite reward. Set to 0 to disable the
+                  bonus.
+                </p>
                 <div className='flex items-center justify-between pt-1'>
                   <Label className='text-xs'>Use PKCE (S256 — recommended for SEUS / OIDC)</Label>
                   <Switch

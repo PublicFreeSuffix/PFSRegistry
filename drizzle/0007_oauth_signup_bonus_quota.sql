@@ -1,0 +1,1 @@
+ALTER TABLE `oauth_providers` ADD `signup_bonus_quota` integer DEFAULT 0 NOT NULL;

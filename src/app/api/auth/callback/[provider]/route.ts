@@ -1,19 +1,28 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { eq } from 'drizzle-orm';
 import {
   bindOAuthAccountToUser,
+  checkGithubAccountAge,
   completeOAuthSignIn,
+  EMAIL_VERIFY_COOKIE,
   exchangeOAuthCodeForProfile,
+  hasOAuthBinding,
   linkAndVerifyGithubForUser,
   OAuthSignInError,
   PENDING_GH_VERIFY_COOKIE,
   signPendingGithubVerifyToken,
+  signStateToken,
+  startPendingEmailVerification,
   verifyPendingGithubVerifyToken
 } from '@/core/auth/oauth';
+import { getDb } from '@/db';
+import { users } from '@/db/schema';
 import { resolveOAuthProviderBySlug } from '@/services/oauth-providers';
-import { getResolvedPublicAppUrl } from '@/services/settings';
+import { getResolvedPublicAppUrl, getSetting, getSettingBool } from '@/services/settings';
 import { createSessionForUser, getCurrentSessionUser, setSessionCookie } from '@/core/auth/session';
 import { clientIp } from '@/core/net/real-ip';
+import { recordAuditLog } from '@/core/events/listeners';
 import { LOCALE_COOKIE_NAME } from '@/core/i18n/types';
 
 export const dynamic = 'force-dynamic';
@@ -50,6 +59,20 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
       : '/auth/signin';
 
   if (!code || !state || !expectedState || state !== expectedState) {
+    // Record state-mismatch failures so admins can diagnose channel-specific OAuth problems
+    await recordAuditLog({
+      action: 'oauth.callback_failed',
+      targetType: 'oauth_provider',
+      targetId: rawProvider,
+      ipAddress: clientIp(req),
+      metadata: {
+        provider: rawProvider,
+        reason: 'state_mismatch',
+        hasCode: Boolean(code),
+        hasState: Boolean(state),
+        hadStateCookie: Boolean(expectedState)
+      }
+    });
     return NextResponse.redirect(new URL(`${errorRedirectBase}?error=oauth_failed`, origin));
   }
 
@@ -111,41 +134,113 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
     const inviteCode = cookieStore.get('pfs_ref')?.value || null;
     const locale = cookieStore.get(LOCALE_COOKIE_NAME)?.value || 'en';
 
-    const { user, needsGithubVerification } = await completeOAuthSignIn({
-      profile: provider.kind === 'github' ? { ...profile, provider: 'github' } : profile,
-      inviteCode,
-      ipAddress,
-      locale
-    });
-
-    cookieStore.delete('pfs_ref');
-
-    if (needsGithubVerification) {
-      cookieStore.set(PENDING_GH_VERIFY_COOKIE, signPendingGithubVerifyToken(user.id), {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: process.env.NODE_ENV === 'production',
-        path: '/',
-        maxAge: 900
+    // Returning users with an existing (provider, account) binding sign in directly —
+    // mandatory email verification only applies to NEW registrations.
+    if (await hasOAuthBinding(profile.provider, profile.providerAccountId)) {
+      const { user, needsGithubVerification } = await completeOAuthSignIn({
+        profile,
+        inviteCode,
+        ipAddress,
+        locale
       });
-      return NextResponse.redirect(new URL('/auth/verify-github', origin));
+
+      cookieStore.delete('pfs_ref');
+
+      if (needsGithubVerification) {
+        cookieStore.set(PENDING_GH_VERIFY_COOKIE, signPendingGithubVerifyToken(user.id), {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: process.env.NODE_ENV === 'production',
+          path: '/',
+          maxAge: 900
+        });
+        return NextResponse.redirect(new URL('/auth/verify-github', origin));
+      }
+
+      cookieStore.delete(PENDING_GH_VERIFY_COOKIE);
+
+      const { token, expiresAt } = await createSessionForUser({
+        userId: user.id,
+        ipAddress,
+        userAgent: req.headers.get('user-agent') ?? undefined
+      });
+      await setSessionCookie(token, expiresAt);
+      return NextResponse.redirect(new URL('/', origin));
     }
 
-    cookieStore.delete(PENDING_GH_VERIFY_COOKIE);
+    // New registration: resolve + validate the invite reward up front
+    const db = getDb();
+    const inviteEnabled = await getSettingBool('invite.enabled');
+    const inviteOnlyMode = await getSettingBool('invite.onlyMode');
+    let inviterId: string | null = null;
+    if (inviteCode) {
+      const normalized = inviteCode.trim().toUpperCase();
+      if (normalized) {
+        const found = await db
+          .select({ id: users.id, bannedAt: users.bannedAt })
+          .from(users)
+          .where(eq(users.inviteCode, normalized))
+          .get();
+        if (found && !found.bannedAt) inviterId = found.id;
+      }
+    }
+    if (inviteOnlyMode && !inviterId) {
+      cookieStore.delete('pfs_ref');
+      return NextResponse.redirect(new URL('/auth/signin?error=invite_required', origin));
+    }
 
-    const { token, expiresAt } = await createSessionForUser({
-      userId: user.id,
-      ipAddress,
-      userAgent: req.headers.get('user-agent') ?? undefined
+    // Enforce the GitHub minimum account age before starting the email flow
+    if (profile.provider === 'github') {
+      const requireGhVerify = await getSettingBool('auth.requireGithubVerify');
+      const minGhMonths = Number((await getSetting('auth.githubMinAgeMonths')) || 0);
+      if (requireGhVerify && minGhMonths > 0) {
+        const ageCheck = checkGithubAccountAge(profile.createdAt, minGhMonths);
+        if (!ageCheck.eligible) {
+          cookieStore.delete('pfs_ref');
+          return NextResponse.redirect(
+            new URL('/auth/signin?error=github_account_too_new', origin)
+          );
+        }
+      }
+    }
+
+    // All new registrations must submit + verify an email before the account is created
+    const pendingId = await startPendingEmailVerification({
+      profile,
+      providerName: provider.name,
+      inviterId,
+      locale
     });
-    await setSessionCookie(token, expiresAt);
+    cookieStore.set(EMAIL_VERIFY_COOKIE, signStateToken(pendingId), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 900
+    });
+    cookieStore.delete('pfs_ref');
 
-    return NextResponse.redirect(new URL('/', origin));
+    return NextResponse.redirect(
+      new URL(`/auth/verify-email?provider=${encodeURIComponent(provider.name)}`, origin)
+    );
   } catch (err) {
     if (err instanceof OAuthSignInError) {
       return NextResponse.redirect(new URL(`${errorRedirectBase}?error=${err.code}`, origin));
     }
+    // Record unexpected failures (token exchange errors, missing email claims, upstream
+    // 4xx/5xx, ...) into the audit log so channel-specific problems are diagnosable.
+    const detail =
+      err instanceof Error
+        ? `${err.name}: ${err.message}`.slice(0, 500)
+        : String(err).slice(0, 500);
     console.error('[oauth] Callback failed:', err);
+    await recordAuditLog({
+      action: 'oauth.callback_failed',
+      targetType: 'oauth_provider',
+      targetId: rawProvider,
+      ipAddress: clientIp(req),
+      metadata: { provider: rawProvider, error: detail }
+    });
     return NextResponse.redirect(new URL(`${errorRedirectBase}?error=oauth_failed`, origin));
   }
 }

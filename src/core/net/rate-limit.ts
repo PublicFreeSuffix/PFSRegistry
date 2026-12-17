@@ -12,6 +12,8 @@ export const RATE_LIMIT_BUCKETS: Record<string, RateLimitRule> = {
   'domains.renew': { limit: 10, windowMs: 300_000 },
   'auth.login': { limit: 15, windowMs: 300_000 },
   'auth.oauth': { limit: 30, windowMs: 300_000 },
+  'auth.emailSend': { limit: 5, windowMs: 600_000 },
+  'auth.emailConfirm': { limit: 12, windowMs: 300_000 },
   'setup.submit': { limit: 10, windowMs: 300_000 },
   'admin.write': { limit: 60, windowMs: 60_000 }
 };

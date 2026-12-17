@@ -12,14 +12,11 @@
     {
       "binding": "DB",
       "database_name": "pfs-registry-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "d3010024-cc4b-4364-bd7d-527c117e1974",
       "migrations_dir": "drizzle"
     }
   ],
   "observability": {
     "enabled": true
-  },
-  "vars": {
-    "NEXT_PUBLIC_APP_URL": "https://nic.example.org"
   }
 }

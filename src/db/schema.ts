@@ -91,6 +91,8 @@ export const oauthProviders = sqliteTable(
     clientSecret: text('client_secret').notNull().default(''),
     /** Optional validated data:image/* logo shown on the sign-in button */
     logoDataUrl: text('logo_data_url'),
+    /** Extra domain quota granted to users who REGISTER via this provider (0 = no bonus) */
+    signupBonusQuota: integer('signup_bonus_quota').notNull().default(0),
     usePkce: integer('use_pkce', { mode: 'boolean' }).notNull().default(true),
     enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
     sortOrder: integer('sort_order').notNull().default(100),
@@ -400,7 +402,42 @@ export const adminLoginIpLocks = sqliteTable('admin_login_ip_locks', {
   lastAttemptAt: integer('last_attempt_at', { mode: 'timestamp_ms' }).notNull()
 });
 
+/**
+ * OAuth registration email verification (idempotent per OAuth identity).
+ * New registrations via OAuth MUST submit + verify an email before the account is
+ * created or bound — the verified email does NOT have to match the OAuth-provided one.
+ */
+export const pendingEmailVerifications = sqliteTable(
+  'pending_email_verifications',
+  {
+    id: text('id').primaryKey(),
+    provider: text('provider').notNull(),
+    providerAccountId: text('provider_account_id').notNull(),
+    providerName: text('provider_name'),
+    name: text('name').notNull(),
+    username: text('username'),
+    avatarUrl: text('avatar_url'),
+    /** Email returned by the OAuth IdP (if any) — only used as a form suggestion */
+    oauthEmail: text('oauth_email'),
+    /** User-submitted email awaiting verification (null until submitted) */
+    email: text('email'),
+    /** SHA-256 hash of the 6-digit verification code (code itself never stored) */
+    codeHash: text('code_hash'),
+    attempts: integer('attempts').notNull().default(0),
+    /** Invite reward inviter, resolved and validated at OAuth callback time */
+    inviterId: text('inviter_id'),
+    locale: text('locale'),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull()
+  },
+  (t) => [
+    uniqueIndex('pending_email_provider_account_idx').on(t.provider, t.providerAccountId),
+    index('pending_email_email_idx').on(t.email)
+  ]
+);
+
 export type User = typeof users.$inferSelect;
+export type PendingEmailVerification = typeof pendingEmailVerifications.$inferSelect;
 export type ApiToken = typeof apiTokens.$inferSelect;
 export type Suffix = typeof suffixes.$inferSelect;
 export type SuffixGrant = typeof suffixGrants.$inferSelect;

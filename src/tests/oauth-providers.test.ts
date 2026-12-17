@@ -38,16 +38,19 @@ describe('Dynamic OAuth Providers (SEUS + Custom OIDC + Logo validation)', () =>
       clientId: 'seus_client_123',
       clientSecret: 'seus_secret_xyz',
       usePkce: true,
-      enabled: true
+      enabled: true,
+      signupBonusQuota: 3
     });
 
     expect(created.slug).toBe('seus');
     expect(created.hasClientSecret).toBe(true);
     expect(created.clientSecretMasked).not.toContain('seus_secret_xyz');
+    expect(created.signupBonusQuota).toBe(3);
 
     const resolved = await resolveOAuthProviderBySlug('seus');
     expect(resolved).not.toBeNull();
     expect(resolved?.clientSecret).toBe('seus_secret_xyz');
+    expect(resolved?.signupBonusQuota).toBe(3);
 
     const pkce = generatePkcePair();
     const authUrl = new URL(
@@ -80,6 +83,8 @@ describe('Dynamic OAuth Providers (SEUS + Custom OIDC + Logo validation)', () =>
       clientSecret: 'ak_secret',
       enabled: true
     });
+
+    expect(custom.signupBonusQuota).toBe(0); // default: no channel bonus
 
     expect((await listActiveOAuthProviders()).some((p) => p.slug === 'authentik')).toBe(true);
 

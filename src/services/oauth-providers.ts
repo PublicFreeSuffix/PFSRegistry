@@ -29,6 +29,8 @@ export interface ResolvedOAuthProvider {
   logoDataUrl: string | null;
   usePkce: boolean;
   enabled: boolean;
+  /** Extra domain quota granted to users who register via this provider (0 = no bonus) */
+  signupBonusQuota: number;
 }
 
 export interface AdminOAuthProviderView {
@@ -47,6 +49,7 @@ export interface AdminOAuthProviderView {
   logoDataUrl: string | null;
   usePkce: boolean;
   enabled: boolean;
+  signupBonusQuota: number;
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
@@ -382,7 +385,8 @@ async function getLegacyBuiltInProvider(
       clientSecret,
       logoDataUrl: null,
       usePkce: false,
-      enabled: true
+      enabled: true,
+      signupBonusQuota: 0
     };
   }
   const clientId =
@@ -405,7 +409,8 @@ async function getLegacyBuiltInProvider(
     clientSecret,
     logoDataUrl: null,
     usePkce: true,
-    enabled: true
+    enabled: true,
+    signupBonusQuota: 0
   };
 }
 
@@ -476,7 +481,8 @@ export async function resolveOAuthProviderBySlug(
         clientSecret: safeDecryptSecret(row.clientSecret),
         logoDataUrl: row.logoDataUrl ?? null,
         usePkce: row.usePkce,
-        enabled: row.enabled
+        enabled: row.enabled,
+        signupBonusQuota: row.signupBonusQuota
       };
     }
   } catch {
@@ -515,6 +521,7 @@ export async function listOAuthProvidersForAdmin(): Promise<AdminOAuthProviderVi
       logoDataUrl: r.logoDataUrl ?? null,
       usePkce: r.usePkce,
       enabled: r.enabled,
+      signupBonusQuota: r.signupBonusQuota,
       sortOrder: r.sortOrder,
       createdAt: r.createdAt.toISOString(),
       updatedAt: r.updatedAt.toISOString()
@@ -537,6 +544,8 @@ export interface UpsertOAuthProviderInput {
   usePkce?: boolean;
   enabled?: boolean;
   sortOrder?: number;
+  /** Extra domain quota for users registering via this provider (0 = no bonus) */
+  signupBonusQuota?: number;
 }
 
 export async function createOAuthProvider(
@@ -581,6 +590,7 @@ export async function createOAuthProvider(
       usePkce: input.usePkce ?? input.kind !== 'github',
       enabled: input.enabled ?? true,
       sortOrder: input.sortOrder ?? 100,
+      signupBonusQuota: Math.max(0, Math.floor(input.signupBonusQuota ?? 0)),
       createdAt: now,
       updatedAt: now
     })
@@ -641,6 +651,9 @@ export async function updateOAuthProvider(
   if (patch.usePkce !== undefined) updateValues.usePkce = patch.usePkce;
   if (patch.enabled !== undefined) updateValues.enabled = patch.enabled;
   if (patch.sortOrder !== undefined) updateValues.sortOrder = patch.sortOrder;
+  if (patch.signupBonusQuota !== undefined) {
+    updateValues.signupBonusQuota = Math.max(0, Math.floor(patch.signupBonusQuota));
+  }
 
   await db.update(oauthProviders).set(updateValues).where(eq(oauthProviders.id, id)).run();
 

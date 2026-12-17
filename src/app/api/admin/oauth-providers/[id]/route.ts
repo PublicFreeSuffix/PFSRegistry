@@ -21,7 +21,8 @@ const updateProviderSchema = z.object({
   logoDataUrl: z.string().nullable().optional(),
   usePkce: z.boolean().optional(),
   enabled: z.boolean().optional(),
-  sortOrder: z.number().int().min(0).max(9999).optional()
+  sortOrder: z.number().int().min(0).max(9999).optional(),
+  signupBonusQuota: z.number().int().min(0).max(100_000).optional()
 });
 
 export async function PATCH(req: Request, context: { params: Promise<{ id: string }> }) {

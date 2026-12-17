@@ -23,7 +23,19 @@ export function getMailDriver(): MailDriver {
   return new HttpMailDriver();
 }
 
+/**
+ * Deterministic placeholder emails assigned to users registering through OAuth channels
+ * that deliberately do not pass a real email address (e.g. LinuxSB), formatted as
+ * `<subject-id>@<provider-slug>.oauth`. Mail to them is not deliverable, so it is skipped.
+ */
+export function isPlaceholderOAuthEmail(email: string): boolean {
+  return email.toLowerCase().endsWith('.oauth');
+}
+
 export async function sendMail(message: MailMessage): Promise<MailSendResult> {
+  if (isPlaceholderOAuthEmail(message.to)) {
+    return { status: 'skipped', error: 'Placeholder OAuth email address is not deliverable' };
+  }
   const driver = getMailDriver();
   const result = await driver.send(message);
 

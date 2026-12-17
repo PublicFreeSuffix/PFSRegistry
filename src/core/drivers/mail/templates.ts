@@ -251,6 +251,30 @@ export async function buildDomainUpdatedEmail(params: {
   };
 }
 
+export async function buildEmailVerificationEmail(params: {
+  name: string;
+  code: string;
+  providerName?: string | null;
+}): Promise<EmailTemplateOutput> {
+  const meta = await getBaseSiteMeta();
+  const intro = `Hi ${params.name}, use the verification code below to complete your sign-in via ${
+    params.providerName || 'OAuth'
+  }. The code expires in 10 minutes.`;
+  return {
+    subject: `[${meta.brandName}] Your email verification code: ${params.code}`,
+    html: renderEmailLayout({
+      ...meta,
+      badge: 'Verify Email',
+      badgeTone: 'warning',
+      title: 'Complete your sign-in',
+      intro,
+      details: [{ label: 'Verification Code', value: params.code, mono: true }],
+      footerNote: 'If you did not request this code, you can safely ignore this email.'
+    }),
+    text: `${intro}\nVerification Code: ${params.code}`
+  };
+}
+
 export async function buildReferralRewardEmail(params: {
   name: string;
   rewardQuota: number;

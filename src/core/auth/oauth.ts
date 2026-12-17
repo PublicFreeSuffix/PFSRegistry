@@ -1,12 +1,21 @@
 import crypto from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { getDb } from '@/db';
-import { oauthAccounts, referrals, users, type User } from '@/db/schema';
-import { generateInviteCode } from '@/core/crypto/secrets';
+import {
+  oauthAccounts,
+  pendingEmailVerifications,
+  referrals,
+  users,
+  type PendingEmailVerification,
+  type User
+} from '@/db/schema';
+import { generateInviteCode, sha256Hex } from '@/core/crypto/secrets';
 import { eventBus } from '@/core/events/bus';
 import { ensureEventListenersRegistered } from '@/core/events/listeners';
 import { getSetting, getSettingBool, getSettingInt } from '@/services/settings';
 import { resolveOAuthProviderBySlug, type ResolvedOAuthProvider } from '@/services/oauth-providers';
+import { sendMail } from '@/core/drivers/mail';
+import { buildEmailVerificationEmail } from '@/core/drivers/mail/templates';
 
 export type OAuthProvider = string;
 
@@ -292,14 +301,20 @@ export async function exchangeOAuthCodeForProfile(params: {
     (typeof merged.avatar === 'string' && merged.avatar) ||
     null;
 
-  if (!rawSub || !rawEmail) {
+  if (!rawSub) {
     throw new Error(`${provider.name} account did not return an identifier and email address`);
   }
+
+  // Some OAuth channels (e.g. LinuxSB) deliberately do not pass a real email address for
+  // privacy. Fall back to a deterministic placeholder email derived from the stable subject
+  // ID so registration still works; account matching continues to key on the (provider, id)
+  // binding, which is checked first in completeOAuthSignIn.
+  const email = rawEmail ? rawEmail.trim().toLowerCase() : `${rawSub}@${provider.slug}.oauth`;
 
   return {
     provider: provider.slug,
     providerAccountId: String(rawSub),
-    email: rawEmail.trim().toLowerCase(),
+    email,
     name: rawName,
     avatarUrl: rawAvatar,
     username: rawUsername
@@ -426,7 +441,13 @@ export async function completeOAuthSignIn(params: {
   inviteCode?: string | null;
   ipAddress?: string;
   locale?: string;
-}): Promise<{ user: User; isNewUser: boolean; needsGithubVerification: boolean }> {
+}): Promise<{
+  user: User;
+  isNewUser: boolean;
+  needsGithubVerification: boolean;
+  /** Reward breakdown — only present when a brand-new user was just registered */
+  rewards?: { initialQuota: number; inviteReward: number; signupBonus: number };
+}> {
   ensureEventListenersRegistered();
   const db = getDb();
   const now = new Date();
@@ -438,6 +459,12 @@ export async function completeOAuthSignIn(params: {
       : null;
   const validGhCreatedDate =
     ghCreatedDate && !Number.isNaN(ghCreatedDate.getTime()) ? ghCreatedDate : null;
+
+  // Privacy-first OAuth channels (e.g. LinuxSB) may not pass a real email address.
+  // Fall back to a deterministic placeholder so registration still completes.
+  const userEmail =
+    params.profile.email.trim().toLowerCase() ||
+    `${params.profile.providerAccountId}@${params.profile.provider}.oauth`;
 
   if (params.profile.provider === 'github' && requireGhVerify && minGhMonths > 0) {
     const ageCheck = checkGithubAccountAge(validGhCreatedDate, minGhMonths, now);
@@ -491,11 +518,7 @@ export async function completeOAuthSignIn(params: {
     };
   }
 
-  const existingByEmail = await db
-    .select()
-    .from(users)
-    .where(eq(users.email, params.profile.email))
-    .get();
+  const existingByEmail = await db.select().from(users).where(eq(users.email, userEmail)).get();
 
   if (existingByEmail) {
     if (existingByEmail.bannedAt) {
@@ -565,8 +588,11 @@ export async function completeOAuthSignIn(params: {
 
   const inviteEnabled = await getSettingBool('invite.enabled');
   const inviteOnlyMode = await getSettingBool('invite.onlyMode');
-  const initialQuota = await getSettingInt('quota.initialPerUser', 2);
   const rewardQuota = inviteEnabled ? await getSettingInt('invite.rewardQuota', 1) : 0;
+  // Channel-specific signup bonus: extra quota granted on top of the invite reward
+  // to users who register through this OAuth provider (0 = no bonus).
+  const resolvedProvider = await resolveOAuthProviderBySlug(params.profile.provider);
+  const signupBonusQuota = Math.max(0, resolvedProvider?.signupBonusQuota ?? 0);
 
   const normalizedInvite = params.inviteCode?.trim().toUpperCase() || '';
   let inviter: User | null = null;
@@ -584,24 +610,70 @@ export async function completeOAuthSignIn(params: {
     );
   }
 
-  const newUserId = crypto.randomUUID();
-  const bonusForInvitee = inviter && inviteEnabled ? rewardQuota : 0;
-  const finalInitialQuota = initialQuota + bonusForInvitee;
+  const { user: createdUser, rewards } = await registerNewOAuthUser({
+    profile: params.profile,
+    email: userEmail,
+    inviter,
+    inviteEnabled,
+    rewardQuota,
+    signupBonusQuota,
+    locale: params.locale,
+    ipAddress: params.ipAddress,
+    now
+  });
+
+  return {
+    user: createdUser,
+    isNewUser: true,
+    needsGithubVerification: !(await isUserGithubVerificationSatisfied(createdUser, now)),
+    rewards
+  };
+}
+
+/**
+ * Shared core for creating a brand-new user from a (verified) OAuth identity:
+ * generates the invite code, applies initial quota + invite reward + channel signup
+ * bonus, writes the OAuth binding and the referral ledger, and emits registration events.
+ */
+async function registerNewOAuthUser(params: {
+  profile: OAuthProfile;
+  /** Final, verified email for the new account */
+  email: string;
+  inviter: User | null;
+  inviteEnabled: boolean;
+  rewardQuota: number;
+  signupBonusQuota: number;
+  locale?: string;
+  ipAddress?: string;
+  now?: Date;
+}): Promise<{
+  user: User;
+  rewards: { initialQuota: number; inviteReward: number; signupBonus: number };
+}> {
+  ensureEventListenersRegistered();
+  const db = getDb();
+  const now = params.now ?? new Date();
+  const initialQuota = await getSettingInt('quota.initialPerUser', 2);
+  const inviter = params.inviter && !params.inviter.bannedAt ? params.inviter : null;
+  const inviteReward = params.inviteEnabled && inviter ? params.rewardQuota : 0;
+  const finalQuota = initialQuota + inviteReward + params.signupBonusQuota;
 
   let newInviteCode = generateInviteCode(8);
   while (await db.select().from(users).where(eq(users.inviteCode, newInviteCode)).get()) {
     newInviteCode = generateInviteCode(8);
   }
 
+  const newUserId = crypto.randomUUID();
+
   await db
     .insert(users)
     .values({
       id: newUserId,
-      email: params.profile.email,
+      email: params.email,
       name: params.profile.name,
       avatarUrl: params.profile.avatarUrl,
       role: 'user',
-      domainQuota: finalInitialQuota,
+      domainQuota: finalQuota,
       inviteCode: newInviteCode,
       invitedById: inviter?.id ?? null,
       locale: params.locale ?? 'en',
@@ -609,7 +681,7 @@ export async function completeOAuthSignIn(params: {
         ? {
             githubAccountId: params.profile.providerAccountId,
             githubUsername: params.profile.username,
-            githubCreatedAt: validGhCreatedDate,
+            githubCreatedAt: params.profile.createdAt ? new Date(params.profile.createdAt) : null,
             githubVerifiedAt: now
           }
         : {}),
@@ -627,17 +699,17 @@ export async function completeOAuthSignIn(params: {
       userId: newUserId,
       provider: params.profile.provider,
       providerAccountId: params.profile.providerAccountId,
-      providerEmail: params.profile.email,
+      providerEmail: params.profile.email || params.email,
       providerUsername: params.profile.username,
       createdAt: now
     })
     .run();
 
-  if (inviter && inviteEnabled && rewardQuota > 0) {
+  if (inviter && inviteReward > 0) {
     await db
       .update(users)
       .set({
-        domainQuota: sql`${users.domainQuota} + ${rewardQuota}`,
+        domainQuota: sql`${users.domainQuota} + ${inviteReward}`,
         updatedAt: now
       })
       .where(eq(users.id, inviter.id))
@@ -649,8 +721,8 @@ export async function completeOAuthSignIn(params: {
         id: crypto.randomUUID(),
         inviterId: inviter.id,
         inviteeId: newUserId,
-        inviterReward: rewardQuota,
-        inviteeReward: rewardQuota,
+        inviterReward: inviteReward,
+        inviteeReward: inviteReward,
         createdAt: now
       })
       .run();
@@ -667,25 +739,28 @@ export async function completeOAuthSignIn(params: {
     ipAddress: params.ipAddress
   });
 
-  if (inviter && inviteEnabled && rewardQuota > 0) {
+  if (inviter && inviteReward > 0) {
     const refreshedInviter = await db.select().from(users).where(eq(users.id, inviter.id)).get();
     await eventBus.emit('referral.completed', {
       inviterId: inviter.id,
       inviterEmail: inviter.email,
       inviterName: inviter.name,
-      inviterNewQuota: refreshedInviter?.domainQuota ?? inviter.domainQuota + rewardQuota,
+      inviterNewQuota: refreshedInviter?.domainQuota ?? inviter.domainQuota + inviteReward,
       inviteeId: createdUser.id,
       inviteeEmail: createdUser.email,
       inviteeName: createdUser.name,
       inviteeNewQuota: createdUser.domainQuota,
-      rewardQuota
+      rewardQuota: inviteReward
     });
   }
 
   return {
     user: createdUser,
-    isNewUser: true,
-    needsGithubVerification: !(await isUserGithubVerificationSatisfied(createdUser, now))
+    rewards: {
+      initialQuota,
+      inviteReward,
+      signupBonus: params.signupBonusQuota
+    }
   };
 }
 
@@ -760,4 +835,303 @@ export async function bindOAuthAccountToUser(params: {
       .where(eq(users.id, user.id))
       .run();
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * OAuth registration email verification (mandatory for all channels)
+ * ------------------------------------------------------------------ */
+
+export const EMAIL_VERIFY_COOKIE = 'pfs_email_pending';
+
+/** Pending row / cookie lifetime before an email is submitted */
+const PENDING_COLLECT_TTL_MS = 30 * 60_000;
+/** Verification code lifetime after the email has been submitted */
+const EMAIL_CODE_TTL_MS = 10 * 60_000;
+/** Max code entry attempts per pending verification */
+const MAX_EMAIL_VERIFY_ATTEMPTS = 5;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Generic HMAC-signed short-lived state token (same key family as the pending
+ * GitHub verification cookie). The cookie only carries the pending-row id —
+ * the verification code itself lives server-side so it cannot be read client-side.
+ */
+export function signStateToken(value: string, ttlSeconds = 900): string {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const payload = `${value}.${exp}`;
+  const sig = crypto.createHmac('sha256', pendingCookieKey()).update(payload).digest('hex');
+  return `${payload}.${sig}`;
+}
+
+export function verifyStateToken(token: string | undefined | null): string | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [value, expStr, sig] = parts;
+  if (!value) return null;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return null;
+  if (!/^[0-9a-f]{64}$/i.test(sig)) return null;
+  const expected = crypto
+    .createHmac('sha256', pendingCookieKey())
+    .update(`${value}.${expStr}`)
+    .digest('hex');
+  const a = Buffer.from(expected, 'hex');
+  const b = Buffer.from(sig, 'hex');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return value;
+}
+
+export async function hasOAuthBinding(
+  provider: string,
+  providerAccountId: string
+): Promise<boolean> {
+  const db = getDb();
+  const row = await db
+    .select({ userId: oauthAccounts.userId })
+    .from(oauthAccounts)
+    .where(
+      and(
+        eq(oauthAccounts.provider, provider),
+        eq(oauthAccounts.providerAccountId, providerAccountId)
+      )
+    )
+    .get();
+  return Boolean(row);
+}
+
+/**
+ * Creates (or resets) the pending email-verification row for an OAuth identity that
+ * just authenticated but has not yet completed email verification.
+ */
+export async function startPendingEmailVerification(params: {
+  profile: OAuthProfile;
+  providerName?: string | null;
+  /** Invite reward inviter, already validated at callback time (nullable) */
+  inviterId?: string | null;
+  locale?: string;
+}): Promise<string> {
+  const db = getDb();
+  const now = new Date();
+  await db
+    .delete(pendingEmailVerifications)
+    .where(
+      and(
+        eq(pendingEmailVerifications.provider, params.profile.provider),
+        eq(pendingEmailVerifications.providerAccountId, params.profile.providerAccountId)
+      )
+    )
+    .run();
+
+  const id = crypto.randomUUID();
+  await db
+    .insert(pendingEmailVerifications)
+    .values({
+      id,
+      provider: params.profile.provider,
+      providerAccountId: params.profile.providerAccountId,
+      providerName: params.providerName ?? null,
+      name: params.profile.name,
+      username: params.profile.username,
+      avatarUrl: params.profile.avatarUrl,
+      oauthEmail: params.profile.email || null,
+      inviterId: params.inviterId ?? null,
+      locale: params.locale ?? 'en',
+      expiresAt: new Date(now.getTime() + PENDING_COLLECT_TTL_MS),
+      createdAt: now
+    })
+    .run();
+  return id;
+}
+
+export async function getPendingEmailVerification(
+  pendingId: string
+): Promise<PendingEmailVerification | null> {
+  const db = getDb();
+  const row = await db
+    .select()
+    .from(pendingEmailVerifications)
+    .where(eq(pendingEmailVerifications.id, pendingId))
+    .get();
+  if (!row || row.expiresAt.getTime() < Date.now()) return null;
+  return row;
+}
+
+export type SubmitVerificationEmailResult =
+  | { ok: true; email: string }
+  | { ok: false; reason: 'not_found' | 'expired' | 'invalid_email' | 'send_failed' };
+
+/**
+ * Stores the user-submitted email on the pending row and emails a 6-digit code.
+ * The submitted email does NOT have to match the OAuth-provided email — account
+ * identity relies on the OAuth binding, and email ownership is proven via the code.
+ */
+export async function submitVerificationEmail(
+  pendingId: string,
+  rawEmail: string
+): Promise<SubmitVerificationEmailResult> {
+  const db = getDb();
+  const row = await db
+    .select()
+    .from(pendingEmailVerifications)
+    .where(eq(pendingEmailVerifications.id, pendingId))
+    .get();
+  if (!row) return { ok: false, reason: 'not_found' };
+  if (row.expiresAt.getTime() < Date.now()) return { ok: false, reason: 'expired' };
+
+  const email = rawEmail.trim().toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 254) {
+    return { ok: false, reason: 'invalid_email' };
+  }
+
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+  await db
+    .update(pendingEmailVerifications)
+    .set({
+      email,
+      codeHash: sha256Hex(code),
+      attempts: 0,
+      expiresAt: new Date(Date.now() + EMAIL_CODE_TTL_MS)
+    })
+    .where(eq(pendingEmailVerifications.id, pendingId))
+    .run();
+
+  const tpl = await buildEmailVerificationEmail({
+    name: row.name,
+    code,
+    providerName: row.providerName || row.provider
+  });
+  const result = await sendMail({ to: email, template: 'email_verification', ...tpl });
+  if (result.status === 'failed') {
+    return { ok: false, reason: 'send_failed' };
+  }
+  return { ok: true, email };
+}
+
+export type ConfirmEmailVerificationResult =
+  | {
+      ok: true;
+      user: User;
+      isNewUser: boolean;
+      providerName: string | null;
+      rewards?: { initialQuota: number; inviteReward: number; signupBonus: number };
+    }
+  | {
+      ok: false;
+      reason:
+        | 'not_found'
+        | 'expired'
+        | 'no_email'
+        | 'invalid_code'
+        | 'too_many_attempts'
+        | 'banned'
+        | 'invite_required'
+        | 'binding_conflict';
+    };
+
+/**
+ * Completes the OAuth registration/login after the email code has been verified:
+ * - Email belongs to an existing local account → bind this OAuth identity to it.
+ * - Otherwise → create the account with the verified email (invite + channel rewards apply).
+ */
+export async function confirmEmailVerification(
+  pendingId: string,
+  rawCode: string,
+  opts?: { ipAddress?: string }
+): Promise<ConfirmEmailVerificationResult> {
+  const db = getDb();
+  const row = await db
+    .select()
+    .from(pendingEmailVerifications)
+    .where(eq(pendingEmailVerifications.id, pendingId))
+    .get();
+  if (!row) return { ok: false, reason: 'not_found' };
+  if (!row.email || !row.codeHash) return { ok: false, reason: 'no_email' };
+  if (row.expiresAt.getTime() < Date.now()) {
+    await db
+      .delete(pendingEmailVerifications)
+      .where(eq(pendingEmailVerifications.id, pendingId))
+      .run();
+    return { ok: false, reason: 'expired' };
+  }
+  if (row.attempts >= MAX_EMAIL_VERIFY_ATTEMPTS) {
+    await db
+      .delete(pendingEmailVerifications)
+      .where(eq(pendingEmailVerifications.id, pendingId))
+      .run();
+    return { ok: false, reason: 'too_many_attempts' };
+  }
+
+  const code = rawCode.trim();
+  if (!/^\d{6}$/.test(code) || sha256Hex(code) !== row.codeHash) {
+    await db
+      .update(pendingEmailVerifications)
+      .set({ attempts: row.attempts + 1 })
+      .where(eq(pendingEmailVerifications.id, pendingId))
+      .run();
+    return { ok: false, reason: 'invalid_code' };
+  }
+
+  await db
+    .delete(pendingEmailVerifications)
+    .where(eq(pendingEmailVerifications.id, pendingId))
+    .run();
+
+  ensureEventListenersRegistered();
+  const now = new Date();
+
+  const profile: OAuthProfile = {
+    provider: row.provider,
+    providerAccountId: row.providerAccountId,
+    email: row.email,
+    name: row.name,
+    avatarUrl: row.avatarUrl,
+    username: row.username
+  };
+
+  // Email belongs to an existing local account → bind this OAuth identity to it
+  const existingByEmail = await db.select().from(users).where(eq(users.email, row.email)).get();
+  if (existingByEmail) {
+    if (existingByEmail.bannedAt) return { ok: false, reason: 'banned' };
+    try {
+      await bindOAuthAccountToUser({ userId: existingByEmail.id, profile });
+    } catch {
+      return { ok: false, reason: 'binding_conflict' };
+    }
+    const bound = (await db.select().from(users).where(eq(users.id, existingByEmail.id)).get())!;
+    await db
+      .update(users)
+      .set({ lastLoginIp: opts?.ipAddress ?? null, lastLoginAt: now, updatedAt: now })
+      .where(eq(users.id, bound.id))
+      .run();
+    return { ok: true, user: bound, isNewUser: false, providerName: row.providerName };
+  }
+
+  // Brand-new registration → invite + channel signup rewards apply
+  const inviteEnabled = await getSettingBool('invite.enabled');
+  const rewardQuota = inviteEnabled ? await getSettingInt('invite.rewardQuota', 1) : 0;
+  const resolvedProvider = await resolveOAuthProviderBySlug(row.provider);
+  const signupBonusQuota = Math.max(0, resolvedProvider?.signupBonusQuota ?? 0);
+  const inviteOnlyMode = await getSettingBool('invite.onlyMode');
+
+  let inviter: User | null = null;
+  if (row.inviterId) {
+    const found = await db.select().from(users).where(eq(users.id, row.inviterId)).get();
+    if (found && !found.bannedAt) inviter = found;
+  }
+  if (inviteOnlyMode && !inviter) return { ok: false, reason: 'invite_required' };
+
+  const { user, rewards } = await registerNewOAuthUser({
+    profile,
+    email: row.email,
+    inviter,
+    inviteEnabled,
+    rewardQuota,
+    signupBonusQuota,
+    locale: row.locale ?? undefined,
+    ipAddress: opts?.ipAddress,
+    now
+  });
+
+  return { ok: true, user, isNewUser: true, providerName: row.providerName, rewards };
 }

@@ -26,7 +26,8 @@ const createProviderSchema = z.object({
   logoDataUrl: z.string().nullable().optional(),
   usePkce: z.boolean().optional(),
   enabled: z.boolean().optional().default(true),
-  sortOrder: z.number().int().min(0).max(9999).optional().default(100)
+  sortOrder: z.number().int().min(0).max(9999).optional().default(100),
+  signupBonusQuota: z.number().int().min(0).max(100_000).optional().default(0)
 });
 
 export async function GET() {
