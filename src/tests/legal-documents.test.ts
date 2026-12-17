@@ -4,6 +4,7 @@ import type { PublicSiteConfig } from '@/services/settings';
 
 const SAMPLE_SITE: PublicSiteConfig = {
   setupCompleted: true,
+  appPublicUrl: '',
   brandName: 'Acme FreeNIC',
   copyrightName: '© 2026 Acme FreeNIC',
   contactEmail: 'legal@acme-nic.org',

@@ -20,6 +20,7 @@ export default async function InvitesPage() {
         inviteCode={user!.inviteCode}
         inviteEnabled={site.inviteEnabled}
         rewardQuota={site.inviteRewardQuota}
+        publicAppUrl={site.appPublicUrl}
         totalInvites={overview.totalInvites}
         totalEarned={overview.totalEarned}
         history={overview.history}

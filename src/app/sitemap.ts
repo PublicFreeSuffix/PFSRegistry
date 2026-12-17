@@ -15,13 +15,15 @@ const LEGAL_SLUGS = [
 ] as const;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  let baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || '';
+  let baseUrl = '';
+  try {
+    const site = await getPublicSiteConfig();
+    baseUrl = site.appPublicUrl || site.homepageUrl.trim();
+  } catch {
+    // ignore
+  }
   if (!baseUrl) {
-    try {
-      baseUrl = (await getPublicSiteConfig()).homepageUrl.trim();
-    } catch {
-      // ignore
-    }
+    baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || '';
   }
   baseUrl = (baseUrl || 'https://example.org').replace(/\/+$/, '');
   const now = new Date();

@@ -109,7 +109,12 @@ function renderEmailLayout(opts: LayoutOptions): string {
 
 async function getBaseSiteMeta() {
   const site = await getPublicSiteConfig();
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || site.homepageUrl || '').replace(/\/+$/, '');
+  const appUrl = (
+    site.appPublicUrl ||
+    process.env.NEXT_PUBLIC_APP_URL ||
+    site.homepageUrl ||
+    ''
+  ).replace(/\/+$/, '');
   return {
     brandName: site.brandName,
     copyrightName: site.copyrightName,

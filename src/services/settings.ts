@@ -14,6 +14,7 @@ export const ENCRYPTED_SETTING_KEYS = new Set<string>([
 
 export const DEFAULT_SETTINGS: Record<string, string> = {
   'app.setupCompleted': 'false',
+  'app.publicUrl': '',
   'brand.name': 'PFS Registry',
   'brand.copyright': '© PFS Registry. All rights reserved.',
   'brand.contactEmail': '',
@@ -132,6 +133,7 @@ export async function isSetupCompleted(): Promise<boolean> {
 
 export interface PublicSiteConfig {
   setupCompleted: boolean;
+  appPublicUrl: string;
   brandName: string;
   copyrightName: string;
   contactEmail: string;
@@ -180,6 +182,14 @@ export async function getResolvedContactEmail(map?: Map<string, string>): Promis
   const smtpFrom = map ? (map.get('smtp.fromEmail') ?? '') : await getSetting('smtp.fromEmail');
   if (smtpFrom.trim()) return smtpFrom.trim();
   return getRuntimeEnv('SUPPORT_EMAIL')?.trim() || '';
+}
+
+export async function getResolvedPublicAppUrl(fallbackOrigin?: string): Promise<string> {
+  const configured = (await getSetting('app.publicUrl')).trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  const envUrl = (getRuntimeEnv('NEXT_PUBLIC_APP_URL') || '').trim().replace(/\/+$/, '');
+  if (envUrl) return envUrl;
+  return (fallbackOrigin || '').trim().replace(/\/+$/, '');
 }
 
 function intFrom(map: Map<string, string>, key: string, fallback: number): number {
@@ -243,6 +253,9 @@ export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
 
   return {
     setupCompleted: map.get('app.setupCompleted') === 'true',
+    appPublicUrl: (map.get('app.publicUrl') || getRuntimeEnv('NEXT_PUBLIC_APP_URL') || '')
+      .trim()
+      .replace(/\/+$/, ''),
     brandName: map.get('brand.name') || 'PFS Registry',
     copyrightName: map.get('brand.copyright') || '© PFS Registry',
     contactEmail,
@@ -275,6 +288,7 @@ export async function getAdminSettingsSnapshot() {
   const smtpPass = map.get('smtp.pass') || '';
 
   return {
+    appPublicUrl: (map.get('app.publicUrl') || '').trim().replace(/\/+$/, ''),
     brandName: map.get('brand.name') || '',
     copyrightName: map.get('brand.copyright') || '',
     contactEmail: map.get('brand.contactEmail') || (await getPrimaryAdminEmail()),

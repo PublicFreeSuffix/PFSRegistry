@@ -54,6 +54,7 @@ export function resolveLegalVariables(
 ): LegalVariables {
   const brandName = (site.brandName || 'PFS Registry').trim();
   const rawUrl = (
+    site.appPublicUrl ||
     site.homepageUrl ||
     process.env.NEXT_PUBLIC_APP_URL ||
     requestOrigin ||

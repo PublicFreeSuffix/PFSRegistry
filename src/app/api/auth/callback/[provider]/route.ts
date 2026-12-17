@@ -11,20 +11,19 @@ import {
   verifyPendingGithubVerifyToken
 } from '@/core/auth/oauth';
 import { resolveOAuthProviderBySlug } from '@/services/oauth-providers';
+import { getResolvedPublicAppUrl } from '@/services/settings';
 import { createSessionForUser, getCurrentSessionUser, setSessionCookie } from '@/core/auth/session';
 import { clientIp } from '@/core/net/real-ip';
 import { LOCALE_COOKIE_NAME } from '@/core/i18n/types';
 
 export const dynamic = 'force-dynamic';
 
-function resolveOrigin(req: Request): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, '');
-  return new URL(req.url).origin;
+async function resolveOrigin(req: Request): Promise<string> {
+  return getResolvedPublicAppUrl(new URL(req.url).origin);
 }
 
 export async function GET(req: Request, context: { params: Promise<{ provider: string }> }) {
-  const origin = resolveOrigin(req);
+  const origin = await resolveOrigin(req);
   const { provider: rawProvider } = await context.params;
   const provider = await resolveOAuthProviderBySlug(rawProvider);
   if (!provider) {

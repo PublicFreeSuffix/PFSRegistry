@@ -175,6 +175,7 @@ export const setupWizardSchema = z.object({
 });
 
 export const adminSettingsUpdateSchema = z.object({
+  appPublicUrl: safeHttpUrlSchema.optional(),
   brandName: z.string().trim().min(1).max(80).optional(),
   copyrightName: z.string().trim().min(1).max(120).optional(),
   contactEmail: z

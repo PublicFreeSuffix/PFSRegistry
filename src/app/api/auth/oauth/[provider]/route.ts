@@ -4,19 +4,18 @@ import { generateToken } from '@/core/crypto/secrets';
 import { buildOAuthAuthorizeUrl, generatePkcePair } from '@/core/auth/oauth';
 import { getCurrentSessionUser } from '@/core/auth/session';
 import { resolveOAuthProviderBySlug } from '@/services/oauth-providers';
+import { getResolvedPublicAppUrl } from '@/services/settings';
 import { checkRequestRateLimit } from '@/core/net/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
-function resolveOrigin(req: Request): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, '');
+async function resolveOrigin(req: Request): Promise<string> {
   const url = new URL(req.url);
-  return url.origin;
+  return getResolvedPublicAppUrl(url.origin);
 }
 
 export async function GET(req: Request, context: { params: Promise<{ provider: string }> }) {
-  const origin = resolveOrigin(req);
+  const origin = await resolveOrigin(req);
   const rl = checkRequestRateLimit(req, 'auth.oauth');
   if (!rl.allowed) {
     return NextResponse.redirect(new URL('/auth/signin?error=rate_limited', origin));

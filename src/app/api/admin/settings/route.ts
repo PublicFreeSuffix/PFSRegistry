@@ -22,6 +22,9 @@ export async function PATCH(req: Request) {
     const body = adminSettingsUpdateSchema.parse(await req.json());
 
     const updates: Record<string, string | number | boolean | undefined> = {
+      ...(body.appPublicUrl !== undefined
+        ? { 'app.publicUrl': body.appPublicUrl.trim().replace(/\/+$/, '') }
+        : {}),
       'brand.name': body.brandName,
       'brand.copyright': body.copyrightName,
       'brand.contactEmail': body.contactEmail,

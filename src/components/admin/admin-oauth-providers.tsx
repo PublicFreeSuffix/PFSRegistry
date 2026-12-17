@@ -127,10 +127,11 @@ function slugify(val: string): string {
     .slice(0, 32);
 }
 
-export function AdminOAuthProvidersPanel() {
+export function AdminOAuthProvidersPanel({ publicAppUrl }: { publicAppUrl?: string }) {
   const [providers, setProviders] = useState<AdminOAuthProviderView[]>([]);
   const [loading, setLoading] = useState(false);
-  const [origin, setOrigin] = useState('');
+  const [browserOrigin, setBrowserOrigin] = useState('');
+  const origin = publicAppUrl?.trim().replace(/\/+$/, '') || browserOrigin;
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -142,7 +143,7 @@ export function AdminOAuthProvidersPanel() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    setOrigin(window.location.origin);
+    setBrowserOrigin(window.location.origin);
   }, []);
 
   const loadProviders = useCallback(async () => {

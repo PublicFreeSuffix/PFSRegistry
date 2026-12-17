@@ -23,6 +23,7 @@ export function InvitesClient({
   inviteCode,
   inviteEnabled,
   rewardQuota,
+  publicAppUrl,
   totalInvites,
   totalEarned,
   history
@@ -30,6 +31,7 @@ export function InvitesClient({
   inviteCode: string;
   inviteEnabled: boolean;
   rewardQuota: number;
+  publicAppUrl?: string;
   totalInvites: number;
   totalEarned: number;
   history: Array<{ id: string; inviteeName: string; reward: number; createdAt: string }>;
@@ -44,7 +46,10 @@ export function InvitesClient({
     setOrigin(window.location.origin);
   }, []);
 
-  const inviteUrl = origin ? `${origin}/?ref=${inviteCode}` : `/?ref=${inviteCode}`;
+  const effectiveOrigin = publicAppUrl?.trim().replace(/\/+$/, '') || origin;
+  const inviteUrl = effectiveOrigin
+    ? `${effectiveOrigin}/?ref=${inviteCode}`
+    : `/?ref=${inviteCode}`;
 
   const handleCopy = async (text: string, key: 'url' | 'code') => {
     try {

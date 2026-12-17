@@ -17,11 +17,11 @@ const META_THEME_COLORS = {
   dark: '#09090b'
 };
 
-async function resolveMetadataBase(homepageUrl?: string): Promise<URL> {
-  const envUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (envUrl) {
+async function resolveMetadataBase(appPublicUrl?: string, homepageUrl?: string): Promise<URL> {
+  const configured = appPublicUrl?.trim() || process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (configured) {
     try {
-      return new URL(envUrl);
+      return new URL(configured);
     } catch {
       // ignore
     }
@@ -46,16 +46,18 @@ async function resolveMetadataBase(homepageUrl?: string): Promise<URL> {
 
 export async function generateMetadata(): Promise<Metadata> {
   let brandName = 'PFS Registry';
+  let appPublicUrl = '';
   let homepageUrl = '';
   try {
     const site = await getPublicSiteConfig();
     brandName = site.brandName;
+    appPublicUrl = site.appPublicUrl;
     homepageUrl = site.homepageUrl;
   } catch {
     // Fallback during static analysis / early boot
   }
 
-  const metadataBase = await resolveMetadataBase(homepageUrl);
+  const metadataBase = await resolveMetadataBase(appPublicUrl, homepageUrl);
   const titleDefault = `${brandName} — Free Domain Name For Everyone`;
   const description = `Register your free domain name for 1–3 years on ${brandName} with instant availability check, custom nameserver (NS) delegation for Cloudflare/DNS, free renewals, and zero ads.`;
 

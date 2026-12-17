@@ -4,13 +4,15 @@ import { getPublicSiteConfig } from '@/services/settings';
 export const dynamic = 'force-dynamic';
 
 export default async function robots(): Promise<MetadataRoute.Robots> {
-  let baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || '';
+  let baseUrl = '';
+  try {
+    const site = await getPublicSiteConfig();
+    baseUrl = site.appPublicUrl || site.homepageUrl.trim();
+  } catch {
+    // ignore
+  }
   if (!baseUrl) {
-    try {
-      baseUrl = (await getPublicSiteConfig()).homepageUrl.trim();
-    } catch {
-      // ignore
-    }
+    baseUrl = process.env.NEXT_PUBLIC_APP_URL?.trim() || '';
   }
   baseUrl = baseUrl.replace(/\/+$/, '');
 

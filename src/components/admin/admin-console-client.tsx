@@ -39,6 +39,7 @@ import { AdminOAuthBindingsCard } from './admin-oauth-bindings';
 import { NS_PRESETS } from '@/core/validation/ns-presets';
 
 interface AdminSettingsData {
+  appPublicUrl: string;
   brandName: string;
   copyrightName: string;
   contactEmail: string;
@@ -382,6 +383,7 @@ export function AdminConsoleClient() {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          appPublicUrl: settings.appPublicUrl,
           brandName: settings.brandName,
           copyrightName: settings.copyrightName,
           contactEmail: settings.contactEmail,
@@ -693,6 +695,38 @@ export function AdminConsoleClient() {
                   <CardTitle className='text-sm'>{dict.setup.sectionBrand}</CardTitle>
                 </CardHeader>
                 <CardContent className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+                  <div className='space-y-1 sm:col-span-2'>
+                    <Label className='text-xs font-medium'>
+                      System Public URL (Canonical Hostname / Origin)
+                    </Label>
+                    <div className='flex gap-2'>
+                      <Input
+                        type='url'
+                        className='font-mono text-xs'
+                        placeholder='https://nic.example.org (no trailing slash)'
+                        value={settings.appPublicUrl ?? ''}
+                        onChange={(e) => setSettings({ ...settings, appPublicUrl: e.target.value })}
+                      />
+                      <Button
+                        type='button'
+                        size='sm'
+                        variant='outline'
+                        className='shrink-0 text-xs'
+                        onClick={() => {
+                          if (typeof window !== 'undefined') {
+                            setSettings({ ...settings, appPublicUrl: window.location.origin });
+                          }
+                        }}
+                      >
+                        Use Current URL
+                      </Button>
+                    </div>
+                    <p className='text-muted-foreground text-[11px]'>
+                      Authoritative public URL of this panel. Aligns OAuth callback URIs, PFS
+                      webhooks, invite links, email CTA links, and SEO/LinkCard URLs behind reverse
+                      proxies or Cloudflare Workers.
+                    </p>
+                  </div>
                   <div className='space-y-1'>
                     <Label className='text-xs'>{dict.setup.brandName}</Label>
                     <Input
@@ -967,9 +1001,11 @@ export function AdminConsoleClient() {
                         type='url'
                         className='font-mono text-xs'
                         placeholder={
-                          typeof window !== 'undefined'
-                            ? `${window.location.origin}/api/webhooks/pfs`
-                            : 'https://registry.example.org/api/webhooks/pfs'
+                          settings.appPublicUrl
+                            ? `${settings.appPublicUrl.replace(/\/+$/, '')}/api/webhooks/pfs`
+                            : typeof window !== 'undefined'
+                              ? `${window.location.origin}/api/webhooks/pfs`
+                              : 'https://registry.example.org/api/webhooks/pfs'
                         }
                         value={settings.pfsWebhookUrl}
                         onChange={(e) =>
@@ -1070,7 +1106,7 @@ export function AdminConsoleClient() {
                 </CardContent>
               </Card>
 
-              <AdminOAuthProvidersPanel />
+              <AdminOAuthProvidersPanel publicAppUrl={settings.appPublicUrl} />
 
               <AdminOAuthBindingsCard />
 
