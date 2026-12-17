@@ -221,6 +221,20 @@ export async function processPfsWebhookEvent(
       return { status: 'processed', summary: `Updated ${contact.handle}` };
     }
 
+    if (envelope.event === 'domain:contactDeleted' && upstreamContactId) {
+      const contact = db
+        .select()
+        .from(whoisContacts)
+        .where(eq(whoisContacts.upstreamContactId, upstreamContactId))
+        .get();
+      if (!contact) {
+        recordDelivery('ignored', `Unknown upstream contact ${upstreamContactId}`);
+        return { status: 'ignored' };
+      }
+      recordDelivery('processed', `Upstream contact ${contact.handle} deleted`);
+      return { status: 'processed', summary: `Upstream deleted ${contact.handle}` };
+    }
+
     // Domain-level events
     if (!upstreamDomainId) {
       recordDelivery('ignored', `Event ${envelope.event} has no domainId`);

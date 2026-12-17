@@ -511,6 +511,29 @@ export function AdminConsoleClient() {
     }
   };
 
+  const handleSelfTestWebhook = async () => {
+    setTestingWebhook(true);
+    try {
+      const res = await fetch('/api/setup/test-webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          secret: secretInputs.pfsWebhookSecret.trim() || undefined
+        })
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; secretPrefix?: string };
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || 'Webhook signature self-test failed');
+      } else {
+        toast.success(
+          `Webhook signature self-test passed (${data.secretPrefix ?? 'whsec_'}…). Recorded in Logs.`
+        );
+      }
+    } finally {
+      setTestingWebhook(false);
+    }
+  };
+
   const handleTestWebhook = async () => {
     setTestingWebhook(true);
     try {
@@ -1010,6 +1033,16 @@ export function AdminConsoleClient() {
                         >
                           {provisioningWebhook ? 'Registering…' : 'One-Click Register'}
                         </Button>
+                        <Button
+                          type='button'
+                          variant='outline'
+                          size='sm'
+                          disabled={testingWebhook}
+                          onClick={() => void handleSelfTestWebhook()}
+                          className='h-7 text-xs'
+                        >
+                          Self-Test Secret
+                        </Button>
                         {settings.pfsWebhookId && (
                           <Button
                             type='button'
@@ -1052,6 +1085,20 @@ export function AdminConsoleClient() {
                           setSettings({ ...settings, pfsWebhookUrl: e.target.value })
                         }
                       />
+                      {settings.pfsApiBaseUrl.startsWith('http') && (
+                        <p className='text-muted-foreground text-[11px]'>
+                          Create your webhook in{' '}
+                          <a
+                            href={`${settings.pfsApiBaseUrl.replace(/\/+$/, '')}/settings`}
+                            target='_blank'
+                            rel='noreferrer'
+                            className='text-primary underline underline-offset-2'
+                          >
+                            MyBlogs Settings → Webhooks
+                          </a>{' '}
+                          and paste the generated <code>whsec_...</code> secret below.
+                        </p>
+                      )}
                     </div>
 
                     <div className='space-y-1'>

@@ -12,6 +12,7 @@ export interface UpstreamSuffix {
   externalNsForbidden: boolean;
   enabled: boolean;
   ownedByViewer?: boolean;
+  officialGrant?: boolean;
 }
 
 export interface UpstreamAvailability {
@@ -101,6 +102,13 @@ export class RegistryDriverError extends Error {
   }
 }
 
+export interface ConnectionDiagnostics {
+  domainsEnabled: boolean;
+  totalByosCount: number;
+  activeByosCount: number;
+  pendingByos: Array<{ fqdn: string; status: string }>;
+}
+
 export interface RegistryDriver {
   readonly name: string;
 
@@ -108,6 +116,7 @@ export interface RegistryDriver {
     ok: boolean;
     suffixCount: number;
     suffixes: UpstreamSuffix[];
+    diagnostics?: ConnectionDiagnostics;
     error?: string;
   }>;
 

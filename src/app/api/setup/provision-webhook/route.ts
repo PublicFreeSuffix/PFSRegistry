@@ -69,6 +69,14 @@ export async function POST(req: Request) {
         persisted: completed
       });
     } catch (err) {
+      if (err instanceof RegistryDriverError && err.statusCode === 401) {
+        throw new ApiError(
+          `MyBlogs /api/me/webhooks requires a browser session (API tokens mbt_ are not accepted on /api/me/webhooks). Please open ${baseUrl}/settings → Webhooks in your browser, add ${body.webhookUrl}, and paste the generated whsec_... signing secret below.`,
+          401,
+          'webhook_browser_session_required',
+          { settingsUrl: `${baseUrl.replace(/\/+$/, '')}/settings` }
+        );
+      }
       if (err instanceof RegistryDriverError && err.statusCode === 409) {
         // Endpoint already exists upstream — locate its ID so the user can delete & re-provision
         let existingWebhookId: string | null = null;

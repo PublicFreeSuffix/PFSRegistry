@@ -1,6 +1,7 @@
 import type { WhoisContactFields } from '@/core/validation/domain';
 import {
   RegistryDriverError,
+  type ConnectionDiagnostics,
   type RegistryDriver,
   type UpstreamAvailability,
   type UpstreamContact,
@@ -21,6 +22,7 @@ interface ByosDomainRecord {
   fqdn: string;
   status: 'pending_ns' | 'pending_review' | 'active' | 'rejected' | 'expired' | 'withdrawn';
   mode: 'shared' | 'private';
+  officialGrant?: boolean;
 }
 
 /**
@@ -111,8 +113,8 @@ export class PfsByosDriver implements RegistryDriver {
 
   async testConnection() {
     try {
-      const suffixes = await this.listSuffixes();
-      return { ok: true, suffixCount: suffixes.length, suffixes };
+      const { suffixes, diagnostics } = await this.discoverSuffixes();
+      return { ok: true, suffixCount: suffixes.length, suffixes, diagnostics };
     } catch (err) {
       return {
         ok: false,
@@ -125,16 +127,20 @@ export class PfsByosDriver implements RegistryDriver {
 
   /**
    * Lists ONLY authorized subregistry suffixes for the authenticated PFS account:
-   * 1. Fast path: rows of the authenticated public catalog flagged `ownedByViewer: true`.
+   * 1. Fast path: rows of the authenticated public catalog flagged `ownedByViewer: true`
+   *    (supports both BYOS domains and MyBlogs multi-user official suffix grants).
    * 2. Fallback diff: full authenticated catalog minus the anonymous public catalog, plus
-   *    active BYOS onboarding rows (`GET /api/domains/byos`) matched by fqdn.
-   *
-   * Auth is always verified by the authenticated catalog call (401 fails fast).
-   * `GET /api/domains/byos` failures other than 401/403 are tolerated as "no ownership
-   * evidence" so a missing/broken upstream endpoint can never hide an otherwise
-   * importable suffix.
+   *    active BYOS / officialGrant rows (`GET /api/domains/byos`) matched by fqdn.
    */
   async listSuffixes(): Promise<UpstreamSuffix[]> {
+    const { suffixes } = await this.discoverSuffixes();
+    return suffixes;
+  }
+
+  private async discoverSuffixes(): Promise<{
+    suffixes: UpstreamSuffix[];
+    diagnostics: ConnectionDiagnostics;
+  }> {
     const [byosRes, catalogRes] = await Promise.all([
       this.request<{ domains?: ByosDomainRecord[] }>('GET', '/api/domains/byos').catch((err) => {
         if (
@@ -145,27 +151,49 @@ export class PfsByosDriver implements RegistryDriver {
         }
         return { domains: [] as ByosDomainRecord[] };
       }),
-      this.request<{ suffixes?: UpstreamSuffix[] }>('GET', '/api/domains/suffixes')
+      this.request<{ enabled?: boolean; suffixes?: UpstreamSuffix[] }>(
+        'GET',
+        '/api/domains/suffixes'
+      )
     ]);
+
+    const byosDomains = byosRes.domains ?? [];
+    const activeByosMap = new Map<string, ByosDomainRecord>();
+    const pendingByos: Array<{ fqdn: string; status: string }> = [];
+    for (const item of byosDomains) {
+      if (item.status === 'active' && item.fqdn) {
+        activeByosMap.set(item.fqdn.trim().toLowerCase(), item);
+      } else if (item.fqdn && (item.status === 'pending_ns' || item.status === 'pending_review')) {
+        pendingByos.push({ fqdn: item.fqdn, status: item.status });
+      }
+    }
+
+    const diagnostics: ConnectionDiagnostics = {
+      domainsEnabled: catalogRes.enabled !== false,
+      totalByosCount: byosDomains.length,
+      activeByosCount: activeByosMap.size,
+      pendingByos
+    };
 
     const catalog = catalogRes.suffixes ?? [];
 
     // Fast path: viewer-scoped ownership flags directly on the catalog rows.
-    const owned = catalog.filter((s) => s.ownedByViewer === true);
+    const owned = catalog
+      .filter((s) => s.ownedByViewer === true)
+      .map((s) => {
+        const byosMatch = activeByosMap.get(s.suffix.trim().toLowerCase());
+        return {
+          ...s,
+          officialGrant: byosMatch?.officialGrant === true || s.source === 'official'
+        };
+      });
     if (owned.length > 0) {
-      return owned;
+      return { suffixes: owned, diagnostics };
     }
 
     // Fallback diff. NOTE: always diffs the FULL authenticated catalog — never a
     // server-side pre-filtered subset — so an empty/semantic-mismatched `owned`
     // filter upstream can no longer erase the user's own suffixes.
-    const activeByosMap = new Map<string, ByosDomainRecord>();
-    for (const item of byosRes.domains ?? []) {
-      if (item.status === 'active' && item.fqdn) {
-        activeByosMap.set(item.fqdn.trim().toLowerCase(), item);
-      }
-    }
-
     let publicIds: Set<string> | null = null;
     try {
       const publicSuffixesRes = await this.request<{ suffixes?: UpstreamSuffix[] }>(
@@ -191,14 +219,15 @@ export class PfsByosDriver implements RegistryDriver {
       if (ownedByos || isPrivateGranted) {
         authorized.push({
           ...suffix,
-          source: ownedByos ? 'byos' : suffix.source,
+          source: ownedByos && !ownedByos.officialGrant ? 'byos' : suffix.source,
           visibility: ownedByos ? ownedByos.mode : isPrivateGranted ? 'private' : suffix.visibility,
-          ownedByViewer: true
+          ownedByViewer: true,
+          officialGrant: ownedByos?.officialGrant === true || suffix.source === 'official'
         });
       }
     }
 
-    return authorized;
+    return { suffixes: authorized, diagnostics };
   }
 
   async checkAvailability(upstreamSuffixId: string, label: string): Promise<UpstreamAvailability> {

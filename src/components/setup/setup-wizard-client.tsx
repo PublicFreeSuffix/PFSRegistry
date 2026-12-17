@@ -7,12 +7,15 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Mail,
   Pencil,
   Plug,
   RefreshCw,
   Rocket,
   RotateCcw,
+  ShieldCheck,
   Trash2,
   Webhook
 } from 'lucide-react';
@@ -33,12 +36,20 @@ interface SetupSuffixDraft {
   suffixUnicode: string;
   source: 'official' | 'byos';
   visibility?: 'shared' | 'private';
+  officialGrant?: boolean;
   enabled: boolean;
   maxPerUser: string;
   minLabelLength: number;
   maxLabelLength: number;
   externalNsForbidden: boolean;
   dnssecAvailable: boolean;
+}
+
+interface ConnectionDiagnostics {
+  domainsEnabled: boolean;
+  totalByosCount: number;
+  activeByosCount: number;
+  pendingByos: Array<{ fqdn: string; status: string }>;
 }
 
 const DRAFT_STORAGE_KEY = 'pfsregistry_setup_draft_v2';
@@ -92,6 +103,7 @@ export function SetupWizardClient() {
   const [pfsTestedOk, setPfsTestedOk] = useState(false);
   const [pfsStatus, setPfsStatus] = useState<string | null>(null);
   const [pfsZeroSuffixWarning, setPfsZeroSuffixWarning] = useState(false);
+  const [pfsDiagnostics, setPfsDiagnostics] = useState<ConnectionDiagnostics | null>(null);
   const [suffixes, setSuffixes] = useState<SetupSuffixDraft[]>([]);
 
   // Step 3: Webhook
@@ -99,6 +111,7 @@ export function SetupWizardClient() {
   const [webhookSecret, setWebhookSecret] = useState('');
   const [webhookId, setWebhookId] = useState('');
   const [provisioningWebhook, setProvisioningWebhook] = useState(false);
+  const [testingWebhookSecret, setTestingWebhookSecret] = useState(false);
   const [conflictWebhookId, setConflictWebhookId] = useState<string | null>(null);
   const [webhookNotice, setWebhookNotice] = useState<string | null>(null);
 
@@ -330,12 +343,14 @@ export function SetupWizardClient() {
       const data = (await res.json()) as {
         ok?: boolean;
         suffixCount?: number;
+        diagnostics?: ConnectionDiagnostics;
         suffixes?: Array<{
           id: string;
           suffix: string;
           suffixUnicode: string;
           source: 'official' | 'byos';
           visibility?: 'shared' | 'private';
+          officialGrant?: boolean;
           enabled: boolean;
           minLabelLength: number;
           maxLabelLength: number;
@@ -346,12 +361,14 @@ export function SetupWizardClient() {
       };
       if (!res.ok || !data.ok) {
         setPfsTestedOk(false);
+        setPfsDiagnostics(null);
         setError(data.error || 'Failed to connect to PFS API');
       } else {
         setPfsTestedOk(true);
         const count = data.suffixCount ?? 0;
         setPfsStatus(fmt(dict.setup.connectionOk, { count }));
         setPfsZeroSuffixWarning(count === 0);
+        setPfsDiagnostics(data.diagnostics ?? null);
         setSuffixes((prev) => {
           const prevMap = new Map(prev.map((p) => [p.upstreamSuffixId, p]));
           return (data.suffixes ?? []).map((s) => {
@@ -362,6 +379,7 @@ export function SetupWizardClient() {
               suffixUnicode: s.suffixUnicode,
               source: s.source,
               visibility: s.visibility ?? 'shared',
+              officialGrant: s.officialGrant === true,
               enabled: existing ? existing.enabled : true,
               maxPerUser: existing ? existing.maxPerUser : '',
               minLabelLength: s.minLabelLength,
@@ -378,6 +396,35 @@ export function SetupWizardClient() {
       setError('Network error while testing PFS connection.');
     } finally {
       setTestingPfs(false);
+    }
+  };
+
+  const handleTestWebhookSecret = async () => {
+    if (!webhookSecret.trim()) {
+      setError('Paste your whsec_... signing secret first');
+      return;
+    }
+    setTestingWebhookSecret(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/setup/test-webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secret: webhookSecret.trim() })
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string; secretPrefix?: string };
+      if (!res.ok || !data.ok) {
+        setError(data.error || 'Webhook signing secret self-test failed');
+      } else {
+        setWebhookNotice(
+          `Signature self-test passed (${data.secretPrefix ?? 'whsec_'}… verified with X-Comit-Signature HMAC-SHA256).`
+        );
+        toast.success('Webhook signing secret verified!');
+      }
+    } catch {
+      setError('Network error during webhook self-test.');
+    } finally {
+      setTestingWebhookSecret(false);
     }
   };
 
@@ -761,10 +808,25 @@ export function SetupWizardClient() {
                   </span>
                 )}
                 {pfsZeroSuffixWarning && (
-                  <span className='text-muted-foreground inline-flex max-w-full items-center gap-1 text-[11px] leading-snug'>
-                    <AlertTriangle className='h-3.5 w-3.5 shrink-0 text-amber-500' />
-                    {dict.setup.noSuffixesWarning}
-                  </span>
+                  <div className='text-muted-foreground flex w-full flex-col gap-1 rounded-lg border p-2.5 text-[11px] leading-snug'>
+                    <div className='flex items-start gap-1.5'>
+                      <AlertTriangle className='mt-0.5 h-3.5 w-3.5 shrink-0' />
+                      <span>{dict.setup.noSuffixesWarning}</span>
+                    </div>
+                    {pfsDiagnostics && !pfsDiagnostics.domainsEnabled && (
+                      <div className='text-destructive'>
+                        Upstream MyBlogs currently has the Domains module disabled.
+                      </div>
+                    )}
+                    {pfsDiagnostics && pfsDiagnostics.pendingByos.length > 0 && (
+                      <div>
+                        Pending BYOS domains on this account:{' '}
+                        {pfsDiagnostics.pendingByos
+                          .map((p) => `${p.fqdn} (${p.status})`)
+                          .join(', ')}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </CardContent>
@@ -798,8 +860,13 @@ export function SetupWizardClient() {
                       />
                       <span className='font-mono text-sm font-medium'>.{s.suffixUnicode}</span>
                       <Badge variant='outline' className='text-[10px]'>
-                        {s.source}
+                        {s.officialGrant ? 'official grant' : s.source}
                       </Badge>
+                      {s.visibility && (
+                        <Badge variant='secondary' className='text-[10px]'>
+                          {s.visibility}
+                        </Badge>
+                      )}
                     </div>
                     <div className='flex items-center gap-2'>
                       <Label className='text-muted-foreground text-xs'>
@@ -842,22 +909,63 @@ export function SetupWizardClient() {
             </CardDescription>
           </CardHeader>
           <CardContent className='space-y-4'>
-            <div className='space-y-1'>
+            <div className='space-y-1.5'>
               <Label className='text-xs'>
                 Public Webhook Callback URL (HTTPS required by MyBlogs)
               </Label>
-              <Input
-                type='url'
-                value={webhookUrl}
-                onChange={(e) => setWebhookUrl(e.target.value)}
-                placeholder='https://registry.example.org/api/webhooks/pfs'
-                className='font-mono text-xs'
-              />
-              <p className='text-muted-foreground text-[11px]'>
-                Subscribes to {RECOMMENDED_PFS_WEBHOOK_EVENTS.length} domain &amp; WHOIS lifecycle
-                events. Localhost URLs are blocked by MyBlogs SSRF policy — you can skip this step
-                and enable it later in Admin Settings once deployed behind HTTPS.
-              </p>
+              <div className='flex gap-2'>
+                <Input
+                  type='url'
+                  value={webhookUrl}
+                  onChange={(e) => setWebhookUrl(e.target.value)}
+                  placeholder='https://registry.example.org/api/webhooks/pfs'
+                  className='font-mono text-xs'
+                />
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  className='shrink-0 gap-1'
+                  onClick={() => {
+                    if (webhookUrl && typeof navigator !== 'undefined' && navigator.clipboard) {
+                      void navigator.clipboard.writeText(webhookUrl.trim());
+                      toast.success('Callback URL copied');
+                    }
+                  }}
+                >
+                  <Copy className='h-3.5 w-3.5' />
+                  Copy
+                </Button>
+              </div>
+              <div className='flex flex-wrap items-center gap-2 pt-1'>
+                {pfsApiBaseUrl.startsWith('http') && (
+                  <a
+                    href={`${pfsApiBaseUrl.replace(/\/+$/, '')}/settings`}
+                    target='_blank'
+                    rel='noreferrer'
+                    className='text-primary inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2'
+                  >
+                    Open MyBlogs Settings → Webhooks
+                    <ExternalLink className='h-3 w-3' />
+                  </a>
+                )}
+                <span className='text-muted-foreground text-[11px]'>
+                  (BYOS &amp; granted-suffix owners can create webhooks without Pro)
+                </span>
+              </div>
+            </div>
+
+            <div className='space-y-1.5 rounded-lg border p-2.5'>
+              <div className='text-muted-foreground text-[11px] font-medium'>
+                Recommended MyBlogs Webhook Events ({RECOMMENDED_PFS_WEBHOOK_EVENTS.length}):
+              </div>
+              <div className='flex flex-wrap gap-1'>
+                {RECOMMENDED_PFS_WEBHOOK_EVENTS.map((ev) => (
+                  <Badge key={ev} variant='secondary' className='font-mono text-[10px]'>
+                    {ev}
+                  </Badge>
+                ))}
+              </div>
             </div>
 
             <div className='flex flex-wrap items-center gap-2'>
@@ -909,17 +1017,31 @@ export function SetupWizardClient() {
               </div>
             )}
 
-            <div className='space-y-1 border-t pt-3'>
+            <div className='space-y-1.5 border-t pt-3'>
               <Label className='text-xs'>
-                Webhook Signing Secret (<code>whsec_...</code>) — auto-filled or manual paste
+                Webhook Signing Secret (<code>whsec_...</code>) — paste from MyBlogs Settings →
+                Webhooks
               </Label>
-              <Input
-                type='password'
-                value={webhookSecret}
-                onChange={(e) => setWebhookSecret(e.target.value)}
-                placeholder='whsec_...'
-                className='font-mono text-xs'
-              />
+              <div className='flex gap-2'>
+                <Input
+                  type='password'
+                  value={webhookSecret}
+                  onChange={(e) => setWebhookSecret(e.target.value)}
+                  placeholder='whsec_...'
+                  className='font-mono text-xs'
+                />
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  disabled={testingWebhookSecret || !webhookSecret.trim()}
+                  onClick={() => void handleTestWebhookSecret()}
+                  className='shrink-0 gap-1.5'
+                >
+                  <ShieldCheck className='h-3.5 w-3.5' />
+                  {testingWebhookSecret ? 'Verifying…' : 'Self-Test'}
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>
