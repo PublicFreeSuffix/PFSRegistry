@@ -272,20 +272,36 @@ export async function discoverOidcEndpoints(inputUrl: string): Promise<OidcDisco
   const cleaned = inputUrl.trim().replace(/\/+$/, '');
   const parsed = await assertSafeDiscoveryUrl(cleaned);
 
-  const discoveryUrl = parsed.pathname.endsWith('/.well-known/openid-configuration')
+  let currentUrl = parsed.pathname.endsWith('/.well-known/openid-configuration')
     ? cleaned
     : `${cleaned}/.well-known/openid-configuration`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(discoveryUrl, {
-      headers: { Accept: 'application/json' },
-      redirect: 'error',
-      signal: controller.signal
-    });
-    if (!res.ok) {
-      throw new Error(`Discovery endpoint returned HTTP ${res.status} (${discoveryUrl})`);
+    let res: Response | null = null;
+    for (let hop = 0; hop <= 2; hop++) {
+      res = await fetch(currentUrl, {
+        headers: { Accept: 'application/json' },
+        redirect: 'manual',
+        signal: controller.signal
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get('location');
+        if (!location || hop === 2) {
+          throw new Error(
+            `Discovery endpoint returned redirect HTTP ${res.status} (${currentUrl})`
+          );
+        }
+        const nextUrl = new URL(location, currentUrl).toString();
+        await assertSafeDiscoveryUrl(nextUrl);
+        currentUrl = nextUrl;
+        continue;
+      }
+      break;
+    }
+    if (!res || !res.ok) {
+      throw new Error(`Discovery endpoint returned HTTP ${res?.status ?? 0} (${currentUrl})`);
     }
     const rawText = await res.text();
     if (rawText.length > 65_536) {
