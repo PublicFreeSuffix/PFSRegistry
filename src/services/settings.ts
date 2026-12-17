@@ -283,8 +283,14 @@ export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
   };
 }
 
+export function deriveAlignedWebhookUrl(publicUrl: string): string {
+  const clean = publicUrl.trim().replace(/\/+$/, '');
+  return clean ? `${clean}/api/webhooks/pfs` : '';
+}
+
 export async function getAdminSettingsSnapshot() {
   const map = await getAllSettingsMap();
+  const appPublicUrl = (map.get('app.publicUrl') || '').trim().replace(/\/+$/, '');
   const pfsToken = map.get('pfs.apiToken') || '';
   const pfsWebhookSecret = map.get('pfs.webhookSecret') || '';
   const ghSecret = map.get('oauth.github.clientSecret') || '';
@@ -292,7 +298,7 @@ export async function getAdminSettingsSnapshot() {
   const smtpPass = map.get('smtp.pass') || '';
 
   return {
-    appPublicUrl: (map.get('app.publicUrl') || '').trim().replace(/\/+$/, ''),
+    appPublicUrl,
     brandName: map.get('brand.name') || '',
     copyrightName: map.get('brand.copyright') || '',
     contactEmail: map.get('brand.contactEmail') || (await getPrimaryAdminEmail()),
@@ -304,7 +310,7 @@ export async function getAdminSettingsSnapshot() {
     pfsWebhookSecretMasked: maskSecret(pfsWebhookSecret),
     pfsWebhookSecretConfigured: Boolean(pfsWebhookSecret),
     pfsWebhookId: map.get('pfs.webhookId') || '',
-    pfsWebhookUrl: map.get('pfs.webhookUrl') || '',
+    pfsWebhookUrl: map.get('pfs.webhookUrl') || deriveAlignedWebhookUrl(appPublicUrl),
     initialUserQuota: intFrom(map, 'quota.initialPerUser', 2),
     inviteEnabled: map.get('invite.enabled') === 'true',
     inviteOnlyMode: map.get('invite.onlyMode') === 'true',

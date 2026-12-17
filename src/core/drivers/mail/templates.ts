@@ -1,3 +1,4 @@
+import { getRuntimeEnv } from '@/db';
 import { getPublicSiteConfig } from '@/services/settings';
 
 function escapeHtml(raw: string): string {
@@ -18,6 +19,7 @@ export interface EmailTemplateOutput {
 interface LayoutOptions {
   brandName: string;
   copyrightName: string;
+  appUrl?: string;
   badge?: string;
   badgeTone?: 'neutral' | 'success' | 'warning' | 'danger';
   title: string;
@@ -62,7 +64,12 @@ function renderEmailLayout(opts: LayoutOptions): string {
       : '';
 
   const footerLinks: string[] = [];
-  if (opts.links?.homepage) {
+  if (opts.appUrl) {
+    footerLinks.push(
+      `<a href="${escapeHtml(opts.appUrl)}" style="color:#71717a;text-decoration:underline;">Portal</a>`
+    );
+  }
+  if (opts.links?.homepage && opts.links.homepage.replace(/\/+$/, '') !== opts.appUrl) {
     footerLinks.push(
       `<a href="${escapeHtml(opts.links.homepage)}" style="color:#71717a;text-decoration:underline;">Website</a>`
     );
@@ -88,7 +95,7 @@ function renderEmailLayout(opts: LayoutOptions): string {
 <body style="margin:0;padding:24px 12px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;color:#18181b;">
   <div style="max-width:600px;margin:0 auto;">
     <div style="padding:0 4px 16px;font-size:15px;font-weight:700;letter-spacing:-0.01em;color:#09090b;">
-      ${escapeHtml(opts.brandName)}
+      ${opts.appUrl ? `<a href="${escapeHtml(opts.appUrl)}" style="color:#09090b;text-decoration:none;">${escapeHtml(opts.brandName)}</a>` : escapeHtml(opts.brandName)}
     </div>
     <div style="background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:28px 24px;box-shadow:0 1px 2px rgba(0,0,0,0.03);">
       ${badgeHtml}
@@ -111,10 +118,12 @@ async function getBaseSiteMeta() {
   const site = await getPublicSiteConfig();
   const appUrl = (
     site.appPublicUrl ||
-    process.env.NEXT_PUBLIC_APP_URL ||
+    getRuntimeEnv('NEXT_PUBLIC_APP_URL') ||
     site.homepageUrl ||
     ''
-  ).replace(/\/+$/, '');
+  )
+    .trim()
+    .replace(/\/+$/, '');
   return {
     brandName: site.brandName,
     copyrightName: site.copyrightName,
@@ -122,7 +131,7 @@ async function getBaseSiteMeta() {
     links: {
       telegram: site.telegramUrl || undefined,
       forum: site.forumUrl || undefined,
-      homepage: site.homepageUrl || undefined
+      homepage: site.homepageUrl || appUrl || undefined
     }
   };
 }
@@ -179,7 +188,7 @@ export async function buildDomainRegisteredEmail(params: {
       footerNote:
         'Please remember to verify your WHOIS holder email if you received a verification link from PFS.'
     }),
-    text: `${title}\n\n${intro}\nDomain: ${params.fqdn}\nExpires: ${params.expiresAt}\nNS: ${params.nameservers.join(', ')}`
+    text: `${title}\n\n${intro}\nDomain: ${params.fqdn}\nExpires: ${params.expiresAt}\nNS: ${params.nameservers.join(', ')}${meta.appUrl ? `\nManage: ${meta.appUrl}/domains` : ''}`
   };
 }
 
@@ -208,7 +217,7 @@ export async function buildDomainRenewedEmail(params: {
       ctaLabel: 'View Domain',
       ctaUrl: meta.appUrl ? `${meta.appUrl}/domains` : undefined
     }),
-    text: `${title}\n\n${intro}\nNew Expiration: ${params.newExpiresAt}`
+    text: `${title}\n\n${intro}\nNew Expiration: ${params.newExpiresAt}${meta.appUrl ? `\nManage: ${meta.appUrl}/domains` : ''}`
   };
 }
 
@@ -238,7 +247,7 @@ export async function buildDomainUpdatedEmail(params: {
       ctaLabel: 'Open Control Panel',
       ctaUrl: meta.appUrl ? `${meta.appUrl}/domains` : undefined
     }),
-    text: `${title}\n\n${intro}\n${params.summary}`
+    text: `${title}\n\n${intro}\n${params.summary}${meta.appUrl ? `\nControl Panel: ${meta.appUrl}/domains` : ''}`
   };
 }
 
@@ -269,7 +278,7 @@ export async function buildReferralRewardEmail(params: {
       ctaLabel: 'Register a Domain',
       ctaUrl: meta.appUrl || undefined
     }),
-    text: `${title}\n\n${intro}\nTotal Quota: ${params.newTotalQuota}`
+    text: `${title}\n\n${intro}\nTotal Quota: ${params.newTotalQuota}${meta.appUrl ? `\n${meta.appUrl}` : ''}`
   };
 }
 
@@ -344,7 +353,7 @@ export async function buildDomainActivatedEmail(params: {
       ctaLabel: 'Manage My Domains',
       ctaUrl: meta.appUrl ? `${meta.appUrl}/domains` : undefined
     }),
-    text: `${title}\n\n${intro}`
+    text: `${title}\n\n${intro}${meta.appUrl ? `\nManage: ${meta.appUrl}/domains` : ''}`
   };
 }
 
@@ -371,7 +380,7 @@ export async function buildDomainExpiredEmail(params: {
       ctaLabel: 'Renew Now (+12 Months)',
       ctaUrl: meta.appUrl ? `${meta.appUrl}/domains` : undefined
     }),
-    text: `${title}\n\n${intro}`
+    text: `${title}\n\n${intro}${meta.appUrl ? `\nRenew: ${meta.appUrl}/domains` : ''}`
   };
 }
 
@@ -394,7 +403,7 @@ export async function buildDomainReleasedEmail(params: {
       ctaLabel: 'Search New Domains',
       ctaUrl: meta.appUrl || undefined
     }),
-    text: `${title}\n\n${intro}`
+    text: `${title}\n\n${intro}${meta.appUrl ? `\n${meta.appUrl}` : ''}`
   };
 }
 
@@ -422,7 +431,7 @@ export async function buildDomainExpiringReminderEmail(params: {
       ctaLabel: 'Renew +12 Months',
       ctaUrl: meta.appUrl ? `${meta.appUrl}/domains` : undefined
     }),
-    text: `${title}\n\n${intro}\nExpires At: ${params.expiresAt}`
+    text: `${title}\n\n${intro}\nExpires At: ${params.expiresAt}${meta.appUrl ? `\nRenew: ${meta.appUrl}/domains` : ''}`
   };
 }
 
@@ -438,8 +447,13 @@ export async function buildTestEmail(): Promise<EmailTemplateOutput> {
       badgeTone: 'success',
       title,
       intro,
-      details: [{ label: 'Timestamp (UTC)', value: new Date().toISOString(), mono: true }]
+      details: [
+        ...(meta.appUrl ? [{ label: 'System URL', value: meta.appUrl, mono: true }] : []),
+        { label: 'Timestamp (UTC)', value: new Date().toISOString(), mono: true }
+      ],
+      ctaLabel: meta.appUrl ? 'Open Control Panel' : undefined,
+      ctaUrl: meta.appUrl || undefined
     }),
-    text: `${title}\n\n${intro}\nTimestamp: ${new Date().toISOString()}`
+    text: `${title}\n\n${intro}${meta.appUrl ? `\nSystem URL: ${meta.appUrl}` : ''}\nTimestamp: ${new Date().toISOString()}`
   };
 }

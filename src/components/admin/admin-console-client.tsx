@@ -419,6 +419,9 @@ export function AdminConsoleClient() {
       });
       const data = (await res.json()) as {
         settings?: AdminSettingsData;
+        webhookAligned?: boolean;
+        webhookSynced?: boolean;
+        webhookSyncWarning?: string | null;
         error?: string;
       };
       if (!res.ok) {
@@ -432,17 +435,49 @@ export function AdminConsoleClient() {
           oauthGoogleClientSecret: '',
           smtpPass: ''
         });
-        toast.success(dict.admin.settingsSaved);
+        if (data.webhookSynced) {
+          toast.success(
+            `${dict.admin.settingsSaved} — Upstream PFS webhook automatically re-synced to ${data.settings?.pfsWebhookUrl || 'the new System URL'}.`
+          );
+        } else if (data.webhookSyncWarning) {
+          toast.success(dict.admin.settingsSaved);
+          toast.warning(data.webhookSyncWarning);
+        } else if (data.webhookAligned) {
+          toast.success(
+            `${dict.admin.settingsSaved} — Webhook URL aligned to ${data.settings?.pfsWebhookUrl || 'System URL'}.`
+          );
+        } else {
+          toast.success(dict.admin.settingsSaved);
+        }
       }
     } finally {
       setSavingSettings(false);
     }
   };
 
+  const applyPublicUrlChange = (nextUrl: string) => {
+    setSettings((prev) => {
+      if (!prev) return prev;
+      const trimmed = nextUrl.trim().replace(/\/+$/, '');
+      const currentWebhook = prev.pfsWebhookUrl.trim().replace(/\/+$/, '');
+      const shouldAlignWebhook =
+        Boolean(trimmed) && (!currentWebhook || currentWebhook.endsWith('/api/webhooks/pfs'));
+      return {
+        ...prev,
+        appPublicUrl: nextUrl,
+        ...(shouldAlignWebhook ? { pfsWebhookUrl: `${trimmed}/api/webhooks/pfs` } : {})
+      };
+    });
+  };
+
   const handleProvisionWebhook = async () => {
     if (!settings) return;
+    const alignedFromPublicUrl = settings.appPublicUrl.trim()
+      ? `${settings.appPublicUrl.trim().replace(/\/+$/, '')}/api/webhooks/pfs`
+      : '';
     const targetUrl =
       settings.pfsWebhookUrl.trim() ||
+      alignedFromPublicUrl ||
       (typeof window !== 'undefined' ? `${window.location.origin}/api/webhooks/pfs` : '');
     if (!targetUrl) {
       toast.error('Enter a public HTTPS Webhook URL first');
@@ -705,7 +740,7 @@ export function AdminConsoleClient() {
                         className='font-mono text-xs'
                         placeholder='https://nic.example.org (no trailing slash)'
                         value={settings.appPublicUrl ?? ''}
-                        onChange={(e) => setSettings({ ...settings, appPublicUrl: e.target.value })}
+                        onChange={(e) => applyPublicUrlChange(e.target.value)}
                       />
                       <Button
                         type='button'
@@ -714,7 +749,7 @@ export function AdminConsoleClient() {
                         className='shrink-0 text-xs'
                         onClick={() => {
                           if (typeof window !== 'undefined') {
-                            setSettings({ ...settings, appPublicUrl: window.location.origin });
+                            applyPublicUrlChange(window.location.origin);
                           }
                         }}
                       >

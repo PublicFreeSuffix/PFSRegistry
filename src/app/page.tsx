@@ -30,12 +30,13 @@ export default async function HomePage() {
     .get();
   const totalRegisteredDomains = Number(countRow?.count ?? 0);
 
+  const canonicalUrl = site.appPublicUrl || site.homepageUrl.trim();
   const siteJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
     name: site.brandName,
     description: `${site.brandName} — Free Domain Name For Everyone. Instant free 1–3 year domain registration with custom nameserver delegation.`,
-    ...(site.homepageUrl.trim() ? { url: site.homepageUrl.trim() } : {})
+    ...(canonicalUrl ? { url: canonicalUrl } : {})
   };
 
   return (

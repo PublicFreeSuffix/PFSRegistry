@@ -72,7 +72,13 @@ export async function runInitialSetup(
       .run();
   }
 
+  const webhookUrlTrimmed = (input.pfsWebhookUrl || '').trim().replace(/\/+$/, '');
+  const derivedPublicUrl = webhookUrlTrimmed.endsWith('/api/webhooks/pfs')
+    ? webhookUrlTrimmed.slice(0, -'/api/webhooks/pfs'.length)
+    : '';
+
   await setSettings({
+    ...(derivedPublicUrl ? { 'app.publicUrl': derivedPublicUrl } : {}),
     'brand.name': input.brandName,
     'brand.copyright': input.copyrightName,
     'brand.contactEmail': input.contactEmail || input.smtpFromEmail || email,
@@ -80,7 +86,7 @@ export async function runInitialSetup(
     'pfs.apiToken': input.pfsApiToken,
     'pfs.webhookSecret': input.pfsWebhookSecret || '',
     'pfs.webhookId': input.pfsWebhookId || '',
-    'pfs.webhookUrl': input.pfsWebhookUrl || '',
+    'pfs.webhookUrl': webhookUrlTrimmed,
     'quota.initialPerUser': input.initialUserQuota,
     'invite.enabled': input.inviteEnabled,
     'invite.onlyMode': input.inviteOnlyMode,
