@@ -2,6 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import { getDb, getRuntimeEnv } from '@/db';
 import { oauthProviders, settings, users } from '@/db/schema';
 import { decryptSecret, encryptSecret, maskSecret } from '@/core/crypto/secrets';
+import { hasAdminLinkedOAuth } from '@/core/auth/admin-security';
 import type { PublicOAuthProviderItem } from '@/services/oauth-providers';
 
 export const ENCRYPTED_SETTING_KEYS = new Set<string>([
@@ -154,6 +155,7 @@ export interface PublicSiteConfig {
   requireGithubVerify: boolean;
   githubMinAgeMonths: number;
   disabledNsPresets?: string[];
+  adminPasswordLoginEnabled?: boolean;
 }
 
 export async function getPrimaryAdminEmail(): Promise<string> {
@@ -250,6 +252,7 @@ export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
   const hasGoogle = oauthProviderList.some((p) => p.kind === 'google' || p.slug === 'google');
 
   const contactEmail = await getResolvedContactEmail(map);
+  const adminPasswordLoginEnabled = !(await hasAdminLinkedOAuth());
 
   return {
     setupCompleted: map.get('app.setupCompleted') === 'true',
@@ -275,7 +278,8 @@ export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
     oauthProviderList,
     requireGithubVerify: map.get('auth.requireGithubVerify') === 'true',
     githubMinAgeMonths: intFrom(map, 'auth.githubMinAgeMonths', 0),
-    disabledNsPresets: parseStringArrayJson(map.get('dns.disabledNsPresets'))
+    disabledNsPresets: parseStringArrayJson(map.get('dns.disabledNsPresets')),
+    adminPasswordLoginEnabled
   };
 }
 

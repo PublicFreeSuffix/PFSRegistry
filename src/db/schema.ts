@@ -389,6 +389,17 @@ export const webhookDeliveries = sqliteTable(
   ]
 );
 
+/**
+ * Persistent per-IP lockout table for administrator email+password login.
+ * 3 failed attempts -> 72-hour ban across all Cloudflare edge isolates.
+ */
+export const adminLoginIpLocks = sqliteTable('admin_login_ip_locks', {
+  ip: text('ip').primaryKey(),
+  failedCount: integer('failed_count').notNull().default(0),
+  lockedUntil: integer('locked_until', { mode: 'timestamp_ms' }),
+  lastAttemptAt: integer('last_attempt_at', { mode: 'timestamp_ms' }).notNull()
+});
+
 export type User = typeof users.$inferSelect;
 export type ApiToken = typeof apiTokens.$inferSelect;
 export type Suffix = typeof suffixes.$inferSelect;

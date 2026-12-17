@@ -43,6 +43,13 @@
       "when": 1797484545832,
       "tag": "0005_chief_maria_hill",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797503872434,
+      "tag": "0006_first_nightcrawler",
+      "breakpoints": true
     }
   ]
 }

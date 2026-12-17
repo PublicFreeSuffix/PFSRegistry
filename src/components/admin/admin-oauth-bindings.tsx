@@ -77,14 +77,21 @@ export function AdminOAuthBindingsCard() {
   return (
     <Card>
       <CardHeader className='pb-2'>
-        <CardTitle className='flex items-center gap-1.5 text-sm'>
-          <Link2 className='h-4 w-4' />
-          Administrator OAuth Account Linking
-        </CardTitle>
+        <div className='flex flex-wrap items-center justify-between gap-2'>
+          <CardTitle className='flex items-center gap-1.5 text-sm'>
+            <Link2 className='h-4 w-4' />
+            Administrator OAuth Account Linking
+          </CardTitle>
+          {bindings.length > 0 && (
+            <Badge variant='default' className='text-[10px]'>
+              Password Login Disabled (OAuth-Only)
+            </Badge>
+          )}
+        </div>
         <p className='text-muted-foreground text-xs'>
           Link an OAuth account (SEUS, GitHub, Google, or Custom OIDC) to your administrator account
-          {adminEmail ? ` (${adminEmail})` : ''} so you can sign in with one click on the main login
-          page in addition to email + password.
+          {adminEmail ? ` (${adminEmail})` : ''}. Once linked, email + password admin login is
+          automatically disabled at both UI and API layers.
         </p>
       </CardHeader>
       <CardContent className='space-y-3'>

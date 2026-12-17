@@ -1,9 +1,17 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertCircle, CheckCircle2, Gift, Loader2, ShieldCheck, XCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Gift,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  XCircle
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,11 +51,64 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
   });
   const [agreementWarning, setAgreementWarning] = useState(false);
 
+  const adminPasswordAllowed = site.adminPasswordLoginEnabled !== false;
+
   const [showAdmin, setShowAdmin] = useState(false);
   const [adminEmail, setAdminEmail] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [captchaSvg, setCaptchaSvg] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaCode, setCaptchaCode] = useState('');
+  const [captchaLoading, setCaptchaLoading] = useState(false);
+  const [ipLocked, setIpLocked] = useState(false);
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
+
+  const loadCaptcha = useCallback(async () => {
+    if (!adminPasswordAllowed) return;
+    setCaptchaLoading(true);
+    try {
+      const res = await fetch('/api/auth/admin-captcha', { cache: 'no-store' });
+      const data = (await res.json()) as {
+        svgDataUrl?: string;
+        captchaToken?: string;
+        error?: string;
+        code?: string;
+      };
+      if (res.status === 429 || data.code === 'ip_locked') {
+        setIpLocked(true);
+        setCaptchaSvg(null);
+        setCaptchaToken('');
+        setAdminError(
+          data.error ||
+            (isZh
+              ? '当前 IP 连续失败次数过多，已被封禁 72 小时。'
+              : 'Your IP address is locked for 72 hours due to repeated failed attempts.')
+        );
+      } else if (!res.ok) {
+        setCaptchaSvg(null);
+        setCaptchaToken('');
+        setAdminError(data.error || 'Unable to load verification code');
+      } else {
+        setIpLocked(false);
+        setCaptchaSvg(data.svgDataUrl || null);
+        setCaptchaToken(data.captchaToken || '');
+        setCaptchaCode('');
+      }
+    } catch {
+      setAdminError(
+        isZh ? '加载验证码失败，请重试。' : 'Failed to load captcha. Please try again.'
+      );
+    } finally {
+      setCaptchaLoading(false);
+    }
+  }, [adminPasswordAllowed, isZh]);
+
+  useEffect(() => {
+    if (showAdmin && adminPasswordAllowed) {
+      void loadCaptcha();
+    }
+  }, [showAdmin, adminPasswordAllowed, loadCaptcha]);
 
   const allAgreed =
     agreements.terms && agreements.privacy && agreements.domainReg && agreements.aup;
@@ -162,11 +223,28 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
       const res = await fetch('/api/auth/admin-login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: adminEmail, password: adminPassword })
+        body: JSON.stringify({
+          email: adminEmail,
+          password: adminPassword,
+          captchaCode: captchaCode.trim(),
+          captchaToken
+        })
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+        locked?: boolean;
+      };
       if (!res.ok) {
         setAdminError(data.error || 'Login failed');
+        if (res.status === 429 || data.locked || data.code === 'ip_locked') {
+          setIpLocked(true);
+          setCaptchaSvg(null);
+          setCaptchaToken('');
+        } else if (data.code !== 'admin_password_login_disabled') {
+          void loadCaptcha();
+        }
       } else {
         router.push('/admin');
         router.refresh();
@@ -380,50 +458,124 @@ export function SignInClient({ site }: { site: PublicSiteConfig }) {
             </p>
           )}
 
-          <Separator />
+          {adminPasswordAllowed && (
+            <>
+              <Separator />
 
-          <div className='text-center'>
-            <button
-              type='button'
-              onClick={() => setShowAdmin((v) => !v)}
-              className='text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1.5 text-xs transition-colors'
-            >
-              <ShieldCheck className='h-3.5 w-3.5' />
-              {dict.auth.adminSignInToggle}
-            </button>
-          </div>
+              <div className='text-center'>
+                <button
+                  type='button'
+                  onClick={() => setShowAdmin((v) => !v)}
+                  className='text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1.5 text-xs transition-colors'
+                >
+                  <ShieldCheck className='h-3.5 w-3.5' />
+                  {dict.auth.adminSignInToggle}
+                </button>
+              </div>
 
-          {showAdmin && (
-            <form onSubmit={handleAdminLogin} className='space-y-3 pt-1'>
-              {adminError && <p className='text-destructive text-xs'>{adminError}</p>}
-              <div className='space-y-1'>
-                <Label htmlFor='admin-email' className='text-xs'>
-                  {dict.auth.adminEmail}
-                </Label>
-                <Input
-                  id='admin-email'
-                  type='email'
-                  value={adminEmail}
-                  onChange={(e) => setAdminEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className='space-y-1'>
-                <Label htmlFor='admin-pass' className='text-xs'>
-                  {dict.auth.adminPassword}
-                </Label>
-                <Input
-                  id='admin-pass'
-                  type='password'
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  required
-                />
-              </div>
-              <Button type='submit' size='sm' className='w-full' disabled={adminLoading}>
-                {adminLoading ? dict.common.loading : dict.auth.adminSignInBtn}
-              </Button>
-            </form>
+              {showAdmin && (
+                <form onSubmit={handleAdminLogin} className='space-y-3 pt-1'>
+                  {adminError && (
+                    <div className='border-destructive/40 bg-destructive/10 text-destructive flex items-start gap-2 rounded-lg border p-2.5 text-xs'>
+                      <AlertCircle className='mt-0.5 h-4 w-4 shrink-0' />
+                      <span>{adminError}</span>
+                    </div>
+                  )}
+                  <div className='space-y-1'>
+                    <Label htmlFor='admin-email' className='text-xs'>
+                      {dict.auth.adminEmail}
+                    </Label>
+                    <Input
+                      id='admin-email'
+                      type='email'
+                      value={adminEmail}
+                      onChange={(e) => setAdminEmail(e.target.value)}
+                      disabled={ipLocked}
+                      required
+                    />
+                  </div>
+                  <div className='space-y-1'>
+                    <Label htmlFor='admin-pass' className='text-xs'>
+                      {dict.auth.adminPassword}
+                    </Label>
+                    <Input
+                      id='admin-pass'
+                      type='password'
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      disabled={ipLocked}
+                      required
+                    />
+                  </div>
+                  <div className='space-y-1.5'>
+                    <div className='flex items-center justify-between'>
+                      <Label htmlFor='admin-captcha' className='text-xs'>
+                        {isZh ? '6 位数字验证码' : '6-Digit Verification Code'}
+                      </Label>
+                      <button
+                        type='button'
+                        onClick={() => void loadCaptcha()}
+                        disabled={captchaLoading || ipLocked}
+                        className='text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1 text-[11px] disabled:opacity-50'
+                      >
+                        <RefreshCw className={`h-3 w-3 ${captchaLoading ? 'animate-spin' : ''}`} />
+                        {isZh ? '换一张' : 'Refresh'}
+                      </button>
+                    </div>
+                    <div className='flex items-center gap-2'>
+                      <div className='bg-muted/40 flex h-10 w-[144px] shrink-0 items-center justify-center overflow-hidden rounded-md border'>
+                        {captchaLoading ? (
+                          <Loader2 className='text-muted-foreground h-4 w-4 animate-spin' />
+                        ) : captchaSvg ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={captchaSvg}
+                            alt='Verification code'
+                            className='h-full w-full cursor-pointer object-contain select-none'
+                            onClick={() => void loadCaptcha()}
+                          />
+                        ) : (
+                          <span className='text-muted-foreground text-[11px]'>
+                            {ipLocked ? (isZh ? '已封禁' : 'Locked') : '--'}
+                          </span>
+                        )}
+                      </div>
+                      <Input
+                        id='admin-captcha'
+                        type='text'
+                        inputMode='numeric'
+                        autoComplete='off'
+                        maxLength={6}
+                        pattern='\d{6}'
+                        placeholder={isZh ? '输入 6 位数字' : '6 digits'}
+                        value={captchaCode}
+                        onChange={(e) =>
+                          setCaptchaCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        disabled={ipLocked || !captchaToken}
+                        className='font-mono tracking-widest'
+                        required
+                      />
+                    </div>
+                    <p className='text-muted-foreground text-[11px]'>
+                      {isZh
+                        ? '安全策略：同一真实 IP 连续验证失败 3 次将被自动封禁 72 小时。'
+                        : 'Security policy: 3 consecutive failed attempts from the same IP will ban that IP for 72 hours.'}
+                    </p>
+                  </div>
+                  <Button
+                    type='submit'
+                    size='sm'
+                    className='w-full'
+                    disabled={
+                      adminLoading || ipLocked || !captchaToken || captchaCode.trim().length !== 6
+                    }
+                  >
+                    {adminLoading ? dict.common.loading : dict.auth.adminSignInBtn}
+                  </Button>
+                </form>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
