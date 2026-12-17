@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, CheckCircle2, Search, XCircle, Sparkles } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Globe, Search, XCircle, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -42,18 +42,26 @@ interface CheckResult {
 
 export function DomainSearchClient({
   suffixes,
-  user
+  user,
+  totalRegisteredDomains = 0
 }: {
   suffixes: PublicSuffixItem[];
   user: ShellUser | null;
+  totalRegisteredDomains?: number;
 }) {
-  const { dict, fmt } = useI18n();
+  const { dict, fmt, locale } = useI18n();
+  const isZh = locale === 'zh-CN';
   const router = useRouter();
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const [label, setLabel] = useState('');
   const [suffixId, setSuffixId] = useState(suffixes[0]?.id ?? '');
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CheckResult | null>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
 
   const selectedSuffix = suffixes.find((s) => s.id === suffixId) ?? suffixes[0];
 
@@ -98,10 +106,20 @@ export function DomainSearchClient({
   return (
     <div className='space-y-6'>
       {/* Hero section */}
-      <section className='space-y-2.5 pt-4 text-center'>
-        <div className='bg-muted text-muted-foreground inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium'>
-          <Sparkles className='h-3.5 w-3.5' />
-          <span>PFS Subregistry</span>
+      <section className='space-y-3 pt-4 text-center'>
+        <div className='flex flex-wrap items-center justify-center gap-2'>
+          <div className='bg-muted text-muted-foreground inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium'>
+            <Sparkles className='h-3.5 w-3.5' />
+            <span>{isZh ? '公益免费域名计划' : 'Free Public Domain Project'}</span>
+          </div>
+          <div className='bg-primary/10 text-primary inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-xs font-medium'>
+            <Globe className='h-3.5 w-3.5' />
+            <span>
+              {isZh
+                ? `已累计注册 ${totalRegisteredDomains.toLocaleString()} 个域名`
+                : `${totalRegisteredDomains.toLocaleString()} Domains Registered`}
+            </span>
+          </div>
         </div>
         <h1 className='text-2xl font-bold tracking-tight sm:text-3xl'>{dict.home.heroTitle}</h1>
         <p className='text-muted-foreground mx-auto max-w-md text-sm'>{dict.home.heroSubtitle}</p>
@@ -135,6 +153,8 @@ export function DomainSearchClient({
               <div className='flex flex-col gap-2 sm:flex-row'>
                 <div className='flex flex-1 items-center rounded-lg border bg-background focus-within:ring-2 focus-within:ring-ring'>
                   <Input
+                    ref={inputRef}
+                    autoFocus
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
                     placeholder={dict.home.labelPlaceholder}
