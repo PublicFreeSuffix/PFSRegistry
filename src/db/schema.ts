@@ -403,6 +403,30 @@ export const adminLoginIpLocks = sqliteTable('admin_login_ip_locks', {
 });
 
 /**
+ * OAuth one-time reward ledger (anti-farming).
+ * One row per OAuth identity first-ever integration; `quotaAwarded > 0` marks a granted
+ * channel bonus. Identity (provider + providerAccountId) is unique across the system so an
+ * external account can trigger a bonus only once; a user is granted at most once.
+ */
+export const oauthRewardLedger = sqliteTable(
+  'oauth_reward_ledger',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    provider: text('provider').notNull(),
+    providerAccountId: text('provider_account_id').notNull(),
+    quotaAwarded: integer('quota_awarded').notNull().default(0),
+    /** signup | login-bind | bind | github-verify */
+    reason: text('reason').notNull().default('bind'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull()
+  },
+  (t) => [
+    uniqueIndex('oauth_reward_ledger_identity_idx').on(t.provider, t.providerAccountId),
+    index('oauth_reward_ledger_user_id_idx').on(t.userId)
+  ]
+);
+
+/**
  * OAuth registration email verification (idempotent per OAuth identity).
  * New registrations via OAuth MUST submit + verify an email before the account is
  * created or bound — the verified email does NOT have to match the OAuth-provided one.
@@ -437,6 +461,7 @@ export const pendingEmailVerifications = sqliteTable(
 );
 
 export type User = typeof users.$inferSelect;
+export type OAuthRewardLedger = typeof oauthRewardLedger.$inferSelect;
 export type PendingEmailVerification = typeof pendingEmailVerifications.$inferSelect;
 export type ApiToken = typeof apiTokens.$inferSelect;
 export type Suffix = typeof suffixes.$inferSelect;

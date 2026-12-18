@@ -35,7 +35,38 @@ export const en = {
     signOut: 'Sign Out',
     telegram: 'Telegram',
     forum: 'Forum',
-    homepage: 'Website'
+    homepage: 'Website',
+    settings: 'Settings'
+  },
+  settings: {
+    title: 'Account Settings',
+    subtitle: 'Manage your profile and OAuth bindings',
+    profileCardTitle: 'Profile',
+    emailLabel: 'Email',
+    emailHint: 'To change your email address, please contact the site administrator.',
+    nicknameLabel: 'Nickname',
+    nicknamePlaceholder: 'Enter a new nickname',
+    quotaLabel: 'Domain Quota',
+    oauthCardTitle: 'OAuth Bindings',
+    oauthHint:
+      'Bind external accounts for one-click sign-in. Unbinding does not affect sessions you already created.',
+    bonusHint:
+      'First-time binding of a channel grants bonus domain quota. Strictly one-time: unbinding and rebinding (the same or another account) will never grant it again.',
+    bonusEarnedHint:
+      'You have already received the one-time OAuth bonus, so newly bound channels no longer grant extra quota.',
+    bonusPerChannel: '+{n} quota (first time only)',
+    bind: 'Bind',
+    rebind: 'Re-bind',
+    unbind: 'Unbind',
+    unbindConfirm: 'Unbind this OAuth account?',
+    boundAt: 'Bound',
+    noProviders: 'No OAuth providers are available. Please contact the administrator.',
+    lastLoginMethod: 'This is your only login method and cannot be unbound.',
+    boundToast: 'Successfully bound {provider}',
+    unboundToast: 'Unbound {provider}',
+    bindFailed: 'OAuth binding failed',
+    unbindFailed: 'Failed to unbind',
+    nameUpdated: 'Nickname updated'
   },
   home: {
     heroTitle: 'Free Domain Name For Everyone',

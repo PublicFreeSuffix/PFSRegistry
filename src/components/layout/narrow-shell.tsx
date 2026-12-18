@@ -2,11 +2,10 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import {
   Globe,
-  LogOut,
   Moon,
   Shield,
   ShieldAlert,
@@ -22,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LanguageSwitcher, useI18n } from '@/components/i18n/i18n-provider';
+import { UserMenu } from '@/components/layout/user-menu';
 import { useCookieConsent } from '@/components/legal/cookie-consent';
 import { getLegalNavLinks } from '@/core/legal/documents';
 import type { PublicSiteConfig } from '@/services/settings';
@@ -48,18 +48,11 @@ export function NarrowShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { dict, locale } = useI18n();
   const { openSettings: openCookieSettings } = useCookieConsent();
   const legalLinks = getLegalNavLinks(locale);
   const isZh = locale === 'zh-CN';
   const { resolvedTheme, setTheme } = useTheme();
-
-  const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    router.push('/');
-    router.refresh();
-  };
 
   const navItems = [
     { href: '/', label: dict.nav.home, icon: Search, show: true },
@@ -107,16 +100,7 @@ export function NarrowShell({
             </Button>
 
             {user ? (
-              <Button
-                variant='ghost'
-                size='sm'
-                onClick={handleLogout}
-                className='h-8 gap-1.5 px-2 text-xs'
-                title={user.email}
-              >
-                <LogOut className='h-3.5 w-3.5' />
-                <span className='hidden sm:inline'>{dict.nav.signOut}</span>
-              </Button>
+              <UserMenu user={user} inviteEnabled={site.inviteEnabled} />
             ) : (
               <Link href='/auth/signin'>
                 <Button size='sm' className='h-8 px-3 text-xs'>

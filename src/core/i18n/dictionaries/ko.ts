@@ -37,7 +37,38 @@ export const ko: Dictionary = {
     signOut: '로그아웃',
     telegram: '텔레그램',
     forum: '포럼',
-    homepage: '홈페이지'
+    homepage: '홈페이지',
+    settings: '설정'
+  },
+  settings: {
+    title: '계정 설정',
+    subtitle: '프로필 및 OAuth 연동 관리',
+    profileCardTitle: '프로필',
+    emailLabel: '이메일',
+    emailHint: '이메일 주소 변경은 사이트 관리자에게 문의해 주세요.',
+    nicknameLabel: '닉네임',
+    nicknamePlaceholder: '새 닉네임 입력',
+    quotaLabel: '도메인 한도',
+    oauthCardTitle: 'OAuth 연동',
+    oauthHint:
+      '외부 계정을 연동하면 원클릭 로그인이 가능합니다. 연동 해제해도 기존 세션에는 영향이 없습니다.',
+    bonusHint:
+      '채널을 처음 연동하면 보너스 한도가 지급됩니다. 보너스는 엄격히 1회 한정: 연동 해제 후 동일하거나 다른 계정을 다시 연동해도 다시 지급되지 않습니다.',
+    bonusEarnedHint:
+      '이미 1회 한정 OAuth 보너스를 받았으므로 새로 연동해도 추가 한도가 지급되지 않습니다.',
+    bonusPerChannel: '+{n} 한도(최초 1회)',
+    bind: '연동',
+    rebind: '재연동',
+    unbind: '해제',
+    unbindConfirm: '이 OAuth 계정의 연동을 해제하시겠습니까?',
+    boundAt: '연동 시각',
+    noProviders: '사용 가능한 OAuth 공급자가 없습니다. 관리자에게 문의해 주세요.',
+    lastLoginMethod: '유일한 로그인 방법이므로 해제할 수 없습니다.',
+    boundToast: '{provider} 연동 완료',
+    unboundToast: '{provider} 연동 해제됨',
+    bindFailed: 'OAuth 연동 실패',
+    unbindFailed: '연동 해제 실패',
+    nameUpdated: '닉네임이 업데이트되었습니다'
   },
   home: {
     heroTitle: 'Free Domain Name For Everyone',

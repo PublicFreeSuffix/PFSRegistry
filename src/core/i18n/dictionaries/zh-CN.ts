@@ -37,7 +37,36 @@ export const zhCN: Dictionary = {
     signOut: '退出',
     telegram: 'Telegram 群组',
     forum: '帮助论坛',
-    homepage: '官网首页'
+    homepage: '官网首页',
+    settings: '设置'
+  },
+  settings: {
+    title: '账户设置',
+    subtitle: '管理个人资料与 OAuth 绑定',
+    profileCardTitle: '个人资料',
+    emailLabel: '邮箱',
+    emailHint: '如需修改邮箱地址，请联系站点管理员。',
+    nicknameLabel: '昵称',
+    nicknamePlaceholder: '输入新昵称',
+    quotaLabel: '域名额度',
+    oauthCardTitle: 'OAuth 绑定',
+    oauthHint: '绑定外部账号后可一键登录。解绑不影响已创建的登录会话。',
+    bonusHint:
+      '首次绑定渠道可获得额外域名额度奖励。奖励严格一次性：解绑后重新绑定（无论相同还是其他账号）都不会再次发放。',
+    bonusEarnedHint: '你已领取过一次性 OAuth 奖励，新绑定渠道不再额外赠送额度。',
+    bonusPerChannel: '+{n} 额度（仅首次）',
+    bind: '绑定',
+    rebind: '重新绑定',
+    unbind: '解绑',
+    unbindConfirm: '确定要解绑该 OAuth 账号吗？',
+    boundAt: '绑定于',
+    noProviders: '当前没有可用的 OAuth 渠道，请联系管理员。',
+    lastLoginMethod: '这是你唯一的登录方式，无法解绑。',
+    boundToast: '成功绑定 {provider}',
+    unboundToast: '已解绑 {provider}',
+    bindFailed: 'OAuth 绑定失败',
+    unbindFailed: '解绑失败',
+    nameUpdated: '昵称已更新'
   },
   home: {
     heroTitle: 'Free Domain Name For Everyone',

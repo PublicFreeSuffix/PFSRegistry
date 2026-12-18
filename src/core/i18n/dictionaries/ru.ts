@@ -37,7 +37,38 @@ export const ru: Dictionary = {
     signOut: 'Выйти',
     telegram: 'Telegram',
     forum: 'Форум',
-    homepage: 'Сайт'
+    homepage: 'Сайт',
+    settings: 'Настройки'
+  },
+  settings: {
+    title: 'Настройки аккаунта',
+    subtitle: 'Управление профилем и привязками OAuth',
+    profileCardTitle: 'Профиль',
+    emailLabel: 'Эл. почта',
+    emailHint: 'Чтобы изменить адрес эл. почты, обратитесь к администратору сайта.',
+    nicknameLabel: 'Никнейм',
+    nicknamePlaceholder: 'Введите новый никнейм',
+    quotaLabel: 'Квота доменов',
+    oauthCardTitle: 'Привязки OAuth',
+    oauthHint:
+      'Привяжите внешние аккаунты для входа в один клик. Отвязка не влияет на уже созданные сессии.',
+    bonusHint:
+      'За первую привязку канала начисляется бонусная квота доменов. Бонус строго одноразовый: после отвязки повторная привязка (того же или другого аккаунта) больше не даёт бонус.',
+    bonusEarnedHint:
+      'Вы уже получили одноразовый OAuth-бонус, поэтому новые привязки не дают дополнительной квоты.',
+    bonusPerChannel: '+{n} квоты (только впервые)',
+    bind: 'Привязать',
+    rebind: 'Перепривязать',
+    unbind: 'Отвязать',
+    unbindConfirm: 'Отвязать этот OAuth-аккаунт?',
+    boundAt: 'Привязано',
+    noProviders: 'Доступных OAuth-провайдеров нет. Обратитесь к администратору.',
+    lastLoginMethod: 'Это ваш единственный способ входа, отвязка невозможна.',
+    boundToast: '{provider} успешно привязан',
+    unboundToast: '{provider} отвязан',
+    bindFailed: 'Не удалось привязать OAuth',
+    unbindFailed: 'Не удалось отвязать',
+    nameUpdated: 'Никнейм обновлён'
   },
   home: {
     heroTitle: 'Free Domain Name For Everyone',

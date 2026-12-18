@@ -14,6 +14,7 @@ import { eventBus } from '@/core/events/bus';
 import { ensureEventListenersRegistered } from '@/core/events/listeners';
 import { getSetting, getSettingBool, getSettingInt } from '@/services/settings';
 import { resolveOAuthProviderBySlug, type ResolvedOAuthProvider } from '@/services/oauth-providers';
+import { recordOAuthFirstIntegration, type OAuthIntegrationReason } from '@/services/oauth-rewards';
 import { sendMail } from '@/core/drivers/mail';
 import { buildEmailVerificationEmail } from '@/core/drivers/mail/templates';
 
@@ -446,6 +447,14 @@ export async function linkAndVerifyGithubForUser(params: {
         createdAt: now
       })
       .run();
+
+    // First-ever integration of this GitHub identity → one-time channel bonus may apply
+    await recordOAuthFirstIntegration({
+      userId: user.id,
+      provider: 'github',
+      providerAccountId: params.profile.providerAccountId,
+      reason: 'github-verify'
+    });
   }
 
   await db
@@ -587,6 +596,14 @@ export async function completeOAuthSignIn(params: {
       })
       .run();
 
+    // First-ever integration of this identity with an existing account → one-time bonus
+    await recordOAuthFirstIntegration({
+      userId: existingByEmail.id,
+      provider: params.profile.provider,
+      providerAccountId: params.profile.providerAccountId,
+      reason: 'login-bind'
+    });
+
     if (params.profile.provider === 'github') {
       await db
         .update(users)
@@ -616,10 +633,6 @@ export async function completeOAuthSignIn(params: {
   const inviteEnabled = await getSettingBool('invite.enabled');
   const inviteOnlyMode = await getSettingBool('invite.onlyMode');
   const rewardQuota = inviteEnabled ? await getSettingInt('invite.rewardQuota', 1) : 0;
-  // Channel-specific signup bonus: extra quota granted on top of the invite reward
-  // to users who register through this OAuth provider (0 = no bonus).
-  const resolvedProvider = await resolveOAuthProviderBySlug(params.profile.provider);
-  const signupBonusQuota = Math.max(0, resolvedProvider?.signupBonusQuota ?? 0);
 
   const normalizedInvite = params.inviteCode?.trim().toUpperCase() || '';
   let inviter: User | null = null;
@@ -643,7 +656,6 @@ export async function completeOAuthSignIn(params: {
     inviter,
     inviteEnabled,
     rewardQuota,
-    signupBonusQuota,
     locale: params.locale,
     ipAddress: params.ipAddress,
     now
@@ -659,8 +671,9 @@ export async function completeOAuthSignIn(params: {
 
 /**
  * Shared core for creating a brand-new user from a (verified) OAuth identity:
- * generates the invite code, applies initial quota + invite reward + channel signup
- * bonus, writes the OAuth binding and the referral ledger, and emits registration events.
+ * generates the invite code, applies initial quota + invite reward, records the one-time
+ * channel signup bonus via the OAuth reward ledger, writes the OAuth binding and the
+ * referral ledger, and emits registration events.
  */
 async function registerNewOAuthUser(params: {
   profile: OAuthProfile;
@@ -669,7 +682,6 @@ async function registerNewOAuthUser(params: {
   inviter: User | null;
   inviteEnabled: boolean;
   rewardQuota: number;
-  signupBonusQuota: number;
   locale?: string;
   ipAddress?: string;
   now?: Date;
@@ -683,7 +695,7 @@ async function registerNewOAuthUser(params: {
   const initialQuota = await getSettingInt('quota.initialPerUser', 2);
   const inviter = params.inviter && !params.inviter.bannedAt ? params.inviter : null;
   const inviteReward = params.inviteEnabled && inviter ? params.rewardQuota : 0;
-  const finalQuota = initialQuota + inviteReward + params.signupBonusQuota;
+  const finalQuota = initialQuota + inviteReward;
 
   let newInviteCode = generateInviteCode(8);
   while (await db.select().from(users).where(eq(users.inviteCode, newInviteCode)).get()) {
@@ -731,6 +743,14 @@ async function registerNewOAuthUser(params: {
       createdAt: now
     })
     .run();
+
+  // One-time channel signup bonus, granted through the reward ledger (anti-farming)
+  const bonusOutcome = await recordOAuthFirstIntegration({
+    userId: newUserId,
+    provider: params.profile.provider,
+    providerAccountId: params.profile.providerAccountId,
+    reason: 'signup'
+  });
 
   if (inviter && inviteReward > 0) {
     await db
@@ -786,18 +806,20 @@ async function registerNewOAuthUser(params: {
     rewards: {
       initialQuota,
       inviteReward,
-      signupBonus: params.signupBonusQuota
+      signupBonus: bonusOutcome.quotaAwarded
     }
   };
 }
 
 /**
  * Binds an OAuth provider identity to an already signed-in user (e.g. an administrator
- * created with email+password during Setup who wants one-click OAuth sign-in).
+ * created with email+password during Setup who wants one-click OAuth sign-in, or a user
+ * binding additional channels from the settings page).
  */
 export async function bindOAuthAccountToUser(params: {
   userId: string;
   profile: OAuthProfile;
+  reason?: OAuthIntegrationReason;
 }): Promise<void> {
   const db = getDb();
   const now = new Date();
@@ -862,6 +884,14 @@ export async function bindOAuthAccountToUser(params: {
       .where(eq(users.id, user.id))
       .run();
   }
+
+  // New binding created → record first-ever integration; one-time bonus may apply
+  await recordOAuthFirstIntegration({
+    userId: user.id,
+    provider: params.profile.provider,
+    providerAccountId: params.profile.providerAccountId,
+    reason: params.reason ?? 'bind'
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -1137,8 +1167,6 @@ export async function confirmEmailVerification(
   // Brand-new registration → invite + channel signup rewards apply
   const inviteEnabled = await getSettingBool('invite.enabled');
   const rewardQuota = inviteEnabled ? await getSettingInt('invite.rewardQuota', 1) : 0;
-  const resolvedProvider = await resolveOAuthProviderBySlug(row.provider);
-  const signupBonusQuota = Math.max(0, resolvedProvider?.signupBonusQuota ?? 0);
   const inviteOnlyMode = await getSettingBool('invite.onlyMode');
 
   let inviter: User | null = null;
@@ -1154,7 +1182,6 @@ export async function confirmEmailVerification(
     inviter,
     inviteEnabled,
     rewardQuota,
-    signupBonusQuota,
     locale: row.locale ?? undefined,
     ipAddress: opts?.ipAddress,
     now

@@ -52,8 +52,15 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
 
   const isVerifyMode = oauthMode === 'verify' && provider.kind === 'github';
   const isBindMode = oauthMode === 'bind';
+  const bindRedirectCookie = cookieStore.get('pfs_oauth_bind_redirect')?.value || '/admin';
+  const bindRedirectTarget = bindRedirectCookie === '/settings' ? '/settings' : '/admin';
+  cookieStore.delete('pfs_oauth_state');
+  cookieStore.delete('pfs_oauth_mode');
+  cookieStore.delete('pfs_oauth_pkce');
+  cookieStore.delete('pfs_oauth_bind_redirect');
+
   const errorRedirectBase = isBindMode
-    ? '/admin'
+    ? bindRedirectTarget
     : isVerifyMode
       ? '/auth/verify-github'
       : '/auth/signin';
@@ -97,7 +104,12 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
         profile: provider.kind === 'github' ? { ...profile, provider: 'github' } : profile
       });
       return NextResponse.redirect(
-        new URL(`/admin?tab=settings&bound=${encodeURIComponent(provider.name)}`, origin)
+        new URL(
+          bindRedirectTarget === '/settings'
+            ? `/settings?bound=${encodeURIComponent(provider.name)}`
+            : `/admin?tab=settings&bound=${encodeURIComponent(provider.name)}`,
+          origin
+        )
       );
     }
 

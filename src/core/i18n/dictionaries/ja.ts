@@ -37,7 +37,38 @@ export const ja: Dictionary = {
     signOut: 'ログアウト',
     telegram: 'Telegram',
     forum: 'フォーラム',
-    homepage: '公式サイト'
+    homepage: '公式サイト',
+    settings: '設定'
+  },
+  settings: {
+    title: 'アカウント設定',
+    subtitle: 'プロフィールと OAuth 連携を管理',
+    profileCardTitle: 'プロフィール',
+    emailLabel: 'メールアドレス',
+    emailHint: 'メールアドレスの変更はサイト管理者にお問い合わせください。',
+    nicknameLabel: 'ニックネーム',
+    nicknamePlaceholder: '新しいニックネームを入力',
+    quotaLabel: 'ドメイン枠',
+    oauthCardTitle: 'OAuth 連携',
+    oauthHint:
+      '外部アカウントを連携するとワンクリックでログインできます。解除しても既存のセッションには影響しません。',
+    bonusHint:
+      'チャンネルを初めて連携するとボーナス枠が付与されます。ボーナスは厳密に1回限り：連携解除後に同じ別のアカウントを再連携しても再度付与されることはありません。',
+    bonusEarnedHint:
+      'すでに1回限りの OAuth ボーナスを受け取っているため、新しく連携しても追加枠は付与されません。',
+    bonusPerChannel: '+{n} 枠（初回のみ）',
+    bind: '連携',
+    rebind: '再連携',
+    unbind: '解除',
+    unbindConfirm: 'この OAuth アカウントを解除しますか？',
+    boundAt: '連携日時',
+    noProviders: '利用可能な OAuth プロバイダーがありません。管理者にお問い合わせください。',
+    lastLoginMethod: '唯一のログイン方法のため解除できません。',
+    boundToast: '{provider} を連携しました',
+    unboundToast: '{provider} を解除しました',
+    bindFailed: 'OAuth 連携に失敗しました',
+    unbindFailed: '解除に失敗しました',
+    nameUpdated: 'ニックネームを更新しました'
   },
   home: {
     heroTitle: 'Free Domain Name For Everyone',

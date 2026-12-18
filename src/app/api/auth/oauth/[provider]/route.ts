@@ -30,6 +30,9 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
   const url = new URL(req.url);
   const inviteCode = url.searchParams.get('ref')?.trim().toUpperCase() || '';
   const rawMode = url.searchParams.get('mode');
+  // Where the bind callback should return to (whitelisted to prevent open redirects)
+  const rawBindRedirect = url.searchParams.get('redirect') || '';
+  const bindRedirect = rawBindRedirect === '/settings' ? '/settings' : '/admin';
   let mode: 'login' | 'verify' | 'bind' = 'login';
   if (rawMode === 'verify' && provider.kind === 'github') {
     mode = 'verify';
@@ -77,6 +80,18 @@ export async function GET(req: Request, context: { params: Promise<{ provider: s
     });
   } else {
     cookieStore.delete('pfs_oauth_mode');
+  }
+
+  if (mode === 'bind') {
+    cookieStore.set('pfs_oauth_bind_redirect', bindRedirect, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 600
+    });
+  } else {
+    cookieStore.delete('pfs_oauth_bind_redirect');
   }
 
   if (inviteCode) {
