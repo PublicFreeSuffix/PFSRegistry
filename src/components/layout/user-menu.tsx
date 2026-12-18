@@ -53,20 +53,22 @@ export function UserMenu({ user, inviteEnabled }: { user: ShellUser; inviteEnabl
         <ChevronDown className='h-3 w-3 opacity-60' />
       </DropdownMenuTrigger>
       <DropdownMenuContent align='end' sideOffset={6} className='w-56'>
-        <DropdownMenuLabel className='p-0 font-normal'>
-          <div className='flex items-center gap-2 px-2 py-1.5 text-left text-sm'>
-            <Avatar className='h-8 w-8 rounded-lg'>
-              <AvatarImage src={user.avatarUrl ?? ''} alt={user.name} />
-              <AvatarFallback className='rounded-lg text-[10px]'>
-                {user.name.slice(0, 2).toUpperCase()}
-              </AvatarFallback>
-            </Avatar>
-            <div className='grid flex-1 text-left text-sm leading-tight'>
-              <span className='truncate font-semibold'>{user.name}</span>
-              <span className='text-muted-foreground truncate text-xs'>{user.email}</span>
+        <DropdownMenuGroup>
+          <DropdownMenuLabel className='p-0 font-normal'>
+            <div className='flex items-center gap-2 px-2 py-1.5 text-left text-sm'>
+              <Avatar className='h-8 w-8 rounded-lg'>
+                <AvatarImage src={user.avatarUrl ?? ''} alt={user.name} />
+                <AvatarFallback className='rounded-lg text-[10px]'>
+                  {user.name.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              <div className='grid flex-1 text-left text-sm leading-tight'>
+                <span className='truncate font-semibold'>{user.name}</span>
+                <span className='text-muted-foreground truncate text-xs'>{user.email}</span>
+              </div>
             </div>
-          </div>
-        </DropdownMenuLabel>
+          </DropdownMenuLabel>
+        </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={() => router.push('/settings')}>
