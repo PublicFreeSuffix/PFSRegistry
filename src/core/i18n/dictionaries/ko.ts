@@ -166,7 +166,13 @@ export const ko: Dictionary = {
     submitBtn: '등록 완료',
     registering: '등록 중...',
     successTitle: '도메인이 등록되었습니다!',
-    quotaExceeded: '도메인 등록 할당량을 초과했습니다.'
+    quotaExceeded: '도메인 등록 할당량을 초과했습니다.',
+    whoisNoticeTitle: 'WHOIS 인증 안내 — 꼭 읽어주세요',
+    whoisNoticeBody:
+      '등록 완료 후 WHOIS 인증 이메일이 {email} 주소로 발송됩니다. 7일 이내에 해당 메일함(스팸 메일함 포함)에서 인증을 완료해야 하며, 인증하지 않으면 도메인이 정지됩니다.',
+    whoisNoticeForum: '문제가 있으면 아래 도움말 포럼에 글을 남겨주세요.',
+    whoisNoticeAck: '위 WHOIS 인증 요건을 이해했습니다',
+    whoisNoticeConfirmBtn: '등록 확인'
   },
   apiTokens: {
     title: 'API 토큰',
@@ -206,7 +212,16 @@ export const ko: Dictionary = {
     editWhoisTitle: 'WHOIS 소유자 정보 수정',
     editWhoisSuccess: 'WHOIS 소유자 정보가 업데이트되었습니다!',
     syncBtn: '동기화',
-    suspendedNotice: '이 도메인은 관리자에 의해 정지되었습니다.'
+    suspendedNotice: '이 도메인은 관리자에 의해 정지되었습니다.',
+    whoisSuspendBadge: 'WHOIS 미인증',
+    whoisSuspendTitle: '정지됨: WHOIS 이메일 인증 미완료',
+    whoisSuspendStep1:
+      'WHOIS 연락처 이메일({email})의 받은 편지함과 스팸 메일함을 모두 확인하여 도메인 인증 이메일을 찾아주세요.',
+    whoisSuspendStep2: '이메일의 인증 링크를 클릭하여 WHOIS 인증을 완료하세요.',
+    whoisSuspendStep3:
+      '인증 후 "동기화"를 클릭하여 상태를 갱신하세요. 인증 후에도 도메인이 복구되지 않으면 아래 도움말 포럼에 글을 남겨 도움을 요청하세요.',
+    whoisSuspendResend: '이메일을 받지 못하셨나요? 인증 이메일 재전송',
+    whoisSuspendForum: '포럼에 도움 요청하기'
   },
   invites: {
     title: '친구 초대',

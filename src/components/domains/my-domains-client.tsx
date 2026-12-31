@@ -38,6 +38,7 @@ import {
   DialogTitle
 } from '@/components/ui/dialog';
 import { useI18n } from '@/components/i18n/i18n-provider';
+import { isWhoisUnverifiedSuspension } from '@/lib/whois-suspend';
 import { NsEditor } from './ns-editor';
 import { EMPTY_WHOIS_FORM, WhoisFormFields, type WhoisFormValue } from './whois-form-fields';
 
@@ -74,12 +75,14 @@ export function MyDomainsClient({
   initialDomains,
   quotaUsed,
   quotaTotal,
-  disabledNsPresets = []
+  disabledNsPresets = [],
+  forumUrl = ''
 }: {
   initialDomains: UserDomainItem[];
   quotaUsed: number;
   quotaTotal: number;
   disabledNsPresets?: string[];
+  forumUrl?: string;
 }) {
   const { dict, fmt } = useI18n();
   const [domains, setDomains] = useState<UserDomainItem[]>(initialDomains);
@@ -556,12 +559,61 @@ export function MyDomainsClient({
                   </div>
 
                   {domain.status === 'suspended' && (
-                    <div className='border-destructive/30 bg-destructive/10 text-destructive flex items-start gap-2 rounded-lg border p-2.5 text-xs'>
+                    <div
+                      className={`flex items-start gap-2 rounded-lg border p-2.5 text-xs ${
+                        isWhoisUnverifiedSuspension(domain)
+                          ? 'border-amber-500/40 bg-amber-500/[0.06] text-amber-700 dark:text-amber-400'
+                          : 'border-destructive/30 bg-destructive/10 text-destructive'
+                      }`}
+                    >
                       <AlertTriangle className='mt-0.5 h-3.5 w-3.5 shrink-0' />
-                      <span>
-                        {dict.domains.suspendedNotice}
-                        {domain.suspendReason ? ` (${domain.suspendReason})` : ''}
-                      </span>
+                      {isWhoisUnverifiedSuspension(domain) ? (
+                        <div className='w-full space-y-2.5'>
+                          <div className='flex flex-wrap items-center gap-1.5'>
+                            <Badge variant='destructive' className='text-[10px]'>
+                              {dict.domains.whoisSuspendBadge}
+                            </Badge>
+                            <span className='font-semibold'>{dict.domains.whoisSuspendTitle}</span>
+                          </div>
+                          <ol className='space-y-1.5'>
+                            <li className='leading-relaxed'>
+                              1.{' '}
+                              {fmt(dict.domains.whoisSuspendStep1, {
+                                email: domain.whois?.email ?? ''
+                              })}
+                            </li>
+                            <li className='leading-relaxed'>2. {dict.domains.whoisSuspendStep2}</li>
+                            <li className='leading-relaxed'>3. {dict.domains.whoisSuspendStep3}</li>
+                          </ol>
+                          <div className='flex flex-wrap items-center gap-3 pt-0.5'>
+                            <button
+                              type='button'
+                              disabled={busyId === domain.id}
+                              onClick={() => void handleResendWhois(domain)}
+                              className='inline-flex cursor-pointer items-center gap-1 font-medium underline underline-offset-2 hover:opacity-80 disabled:opacity-50'
+                            >
+                              <MailWarning className='h-3 w-3' />
+                              {dict.domains.whoisSuspendResend}
+                            </button>
+                            {forumUrl.trim() && (
+                              <a
+                                href={forumUrl.trim()}
+                                target='_blank'
+                                rel='noopener noreferrer'
+                                className='inline-flex items-center gap-1 font-medium underline underline-offset-2 hover:opacity-80'
+                              >
+                                <ExternalLink className='h-3 w-3' />
+                                {dict.domains.whoisSuspendForum}
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <span>
+                          {dict.domains.suspendedNotice}
+                          {domain.suspendReason ? ` (${domain.suspendReason})` : ''}
+                        </span>
+                      )}
                     </div>
                   )}
 

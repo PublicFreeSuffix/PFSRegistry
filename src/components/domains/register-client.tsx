@@ -8,7 +8,9 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ExternalLink,
   Globe,
+  MailWarning,
   Pencil,
   RefreshCw,
   ShieldCheck
@@ -19,6 +21,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
 import {
   Select,
   SelectContent,
@@ -52,7 +61,8 @@ export function RegisterClient({
   userEmail,
   quotaUsed,
   quotaTotal,
-  disabledNsPresets = []
+  disabledNsPresets = [],
+  forumUrl = ''
 }: {
   suffix: {
     id: string;
@@ -66,6 +76,7 @@ export function RegisterClient({
   quotaUsed: number;
   quotaTotal: number;
   disabledNsPresets?: string[];
+  forumUrl?: string;
 }) {
   const { dict, fmt } = useI18n();
   const router = useRouter();
@@ -116,6 +127,14 @@ export function RegisterClient({
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
 
+  // WHOIS verification confirm dialog (before final submit)
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [whoisAck, setWhoisAck] = useState(false);
+  const noticeParts = useMemo(
+    () => dict.register.whoisNoticeBody.split('{email}'),
+    [dict.register.whoisNoticeBody]
+  );
+
   const quotaExceeded = quotaUsed >= quotaTotal;
   const fqdn = `${label}.${suffix.suffixUnicode}`;
 
@@ -128,6 +147,15 @@ export function RegisterClient({
   const selectedContact = useMemo(
     () => contactList.find((c) => c.id === selectedContactId) ?? null,
     [contactList, selectedContactId]
+  );
+
+  // Email address that will receive the WHOIS verification email
+  const whoisEmail = useMemo(
+    () =>
+      holderMode === 'existing'
+        ? (contactList.find((c) => c.id === selectedContactId)?.email ?? userEmail)
+        : whoisForm.email.trim() || userEmail,
+    [holderMode, contactList, selectedContactId, whoisForm.email, userEmail]
   );
 
   const handleRecheckAvailability = async () => {
@@ -680,13 +708,84 @@ export function RegisterClient({
           <Button
             type='button'
             size='lg'
-            onClick={() => void handleSubmit()}
+            onClick={() => {
+              setWhoisAck(false);
+              setConfirmOpen(true);
+            }}
             disabled={submitting || quotaExceeded || availabilityState === 'taken'}
           >
             {submitting ? dict.register.registering : dict.register.submitBtn}
           </Button>
         )}
       </div>
+
+      {/* WHOIS Verification Notice Dialog (shown before final submit) */}
+      <Dialog
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          if (!open) setConfirmOpen(false);
+        }}
+      >
+        <DialogContent className='sm:max-w-lg'>
+          <DialogHeader>
+            <DialogTitle className='flex items-center gap-2 text-base'>
+              <MailWarning className='text-amber-600 h-4 w-4 dark:text-amber-400' />
+              {dict.register.whoisNoticeTitle}
+            </DialogTitle>
+          </DialogHeader>
+
+          <div className='bg-amber-500/[0.06] text-foreground space-y-2 rounded-lg border border-amber-500/40 p-3 text-xs'>
+            <p className='leading-relaxed'>
+              {noticeParts[0]}
+              <span className='font-mono font-semibold'>{whoisEmail}</span>
+              {noticeParts.slice(1).join('{email}')}
+            </p>
+            {forumUrl.trim() && (
+              <a
+                href={forumUrl.trim()}
+                target='_blank'
+                rel='noopener noreferrer'
+                className='text-primary inline-flex items-center gap-1 font-medium underline underline-offset-2'
+              >
+                <ExternalLink className='h-3 w-3' />
+                {dict.register.whoisNoticeForum}
+              </a>
+            )}
+          </div>
+
+          <label className='flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-xs'>
+            <Checkbox
+              checked={whoisAck}
+              onCheckedChange={(checked) => setWhoisAck(checked === true)}
+              className='mt-0.5'
+            />
+            <span className='text-muted-foreground leading-relaxed'>
+              {dict.register.whoisNoticeAck}
+            </span>
+          </label>
+
+          <DialogFooter>
+            <Button
+              type='button'
+              variant='outline'
+              onClick={() => setConfirmOpen(false)}
+              disabled={submitting}
+            >
+              {dict.common.cancel}
+            </Button>
+            <Button
+              type='button'
+              disabled={!whoisAck || submitting}
+              onClick={() => {
+                setConfirmOpen(false);
+                void handleSubmit();
+              }}
+            >
+              {submitting ? dict.register.registering : dict.register.whoisNoticeConfirmBtn}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

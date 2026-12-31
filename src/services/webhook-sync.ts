@@ -262,11 +262,16 @@ export async function processPfsWebhookEvent(
     switch (envelope.event) {
       case 'domain:suspended': {
         const wasSuspended = domainRow.status === 'suspended';
+        const upstreamReason =
+          typeof data.reason === 'string' && data.reason.trim() ? data.reason.trim() : '';
         await db
           .update(domains)
           .set({
             status: 'suspended',
-            suspendReason: domainRow.suspendReason || 'Suspended by upstream registry / policy',
+            suspendReason:
+              upstreamReason ||
+              domainRow.suspendReason ||
+              'Suspended by upstream registry / policy',
             updatedAt: now
           })
           .where(eq(domains.id, domainRow.id))
@@ -275,7 +280,7 @@ export async function processPfsWebhookEvent(
           const tpl = await buildDomainSuspendedEmail({
             name: owner.name,
             fqdn: domainRow.fqdnUnicode,
-            reason: 'Suspended by upstream registry / abuse policy'
+            reason: upstreamReason || 'Suspended by upstream registry / abuse policy'
           });
           await sendMail({ to: owner.email, template: 'domain_suspended_webhook', ...tpl });
         }

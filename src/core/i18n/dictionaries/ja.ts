@@ -167,7 +167,13 @@ export const ja: Dictionary = {
     submitBtn: '登録を完了する',
     registering: '登録中...',
     successTitle: 'ドメインを登録しました！',
-    quotaExceeded: 'ドメイン登録枠の上限に達しました。'
+    quotaExceeded: 'ドメイン登録枠の上限に達しました。',
+    whoisNoticeTitle: 'WHOIS認証に関するお知らせ — 必ずお読みください',
+    whoisNoticeBody:
+      '登録完了後、WHOIS認証メールが {email} 宛てに送信されます。7日以内にこのメールボックス（迷惑メールフォルダーを含む）を開いて認証を完了してください。未認証のまま放置すると、ドメインは停止されます。',
+    whoisNoticeForum: '問題がある場合は、下のヘルプフォーラムで投稿してください。',
+    whoisNoticeAck: '上記のWHOIS認証要件を理解しました',
+    whoisNoticeConfirmBtn: '登録を確認'
   },
   apiTokens: {
     title: 'API トークン',
@@ -207,7 +213,16 @@ export const ja: Dictionary = {
     editWhoisTitle: 'WHOIS保有者情報の編集',
     editWhoisSuccess: 'WHOIS保有者情報を更新しました！',
     syncBtn: '同期',
-    suspendedNotice: 'このドメインは管理者により停止されています。'
+    suspendedNotice: 'このドメインは管理者により停止されています。',
+    whoisSuspendBadge: 'WHOIS未認証',
+    whoisSuspendTitle: '停止中：WHOISメール認証が未完了です',
+    whoisSuspendStep1:
+      'WHOIS連絡先メール（{email}）の受信トレイと迷惑メールフォルダーの両方を確認し、ドメイン認証メールを探してください。',
+    whoisSuspendStep2: 'メール内の認証リンクをクリックして、WHOIS認証を完了してください。',
+    whoisSuspendStep3:
+      '認証後、「同期」をクリックして状態を更新してください。認証後もドメインが復旧しない場合は、下のヘルプフォーラムで投稿してお問い合わせください。',
+    whoisSuspendResend: 'メールが届かない場合：認証メールを再送信',
+    whoisSuspendForum: 'フォーラムで質問する'
   },
   invites: {
     title: '友達を招待',

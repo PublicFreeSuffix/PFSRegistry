@@ -21,6 +21,7 @@ export default async function MyDomainsPage() {
         quotaUsed={user!.usedDomains}
         quotaTotal={user!.domainQuota}
         disabledNsPresets={site.disabledNsPresets ?? []}
+        forumUrl={site.forumUrl ?? ''}
       />
     </NarrowShell>
   );

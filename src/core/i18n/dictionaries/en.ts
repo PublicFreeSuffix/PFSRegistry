@@ -167,7 +167,13 @@ export const en = {
     submitBtn: 'Complete Registration',
     registering: 'Registering...',
     successTitle: 'Domain registered successfully!',
-    quotaExceeded: 'You have reached your domain quota limit.'
+    quotaExceeded: 'You have reached your domain quota limit.',
+    whoisNoticeTitle: 'WHOIS verification reminder — please read',
+    whoisNoticeBody:
+      'After registration, the WHOIS verification email will be sent to {email}. Please open this mailbox (including the spam/junk folder) and complete verification within 7 days, otherwise the domain will be suspended.',
+    whoisNoticeForum: 'If you have any problems, post for help on the help forum below.',
+    whoisNoticeAck: 'I understand the WHOIS verification requirement above',
+    whoisNoticeConfirmBtn: 'Confirm Registration'
   },
   apiTokens: {
     title: 'API Tokens',
@@ -207,7 +213,16 @@ export const en = {
     editWhoisTitle: 'Edit WHOIS Holder Info',
     editWhoisSuccess: 'WHOIS holder information updated!',
     syncBtn: 'Sync',
-    suspendedNotice: 'This domain is currently suspended by an administrator.'
+    suspendedNotice: 'This domain is currently suspended by an administrator.',
+    whoisSuspendBadge: 'WHOIS Unverified',
+    whoisSuspendTitle: 'Suspended: WHOIS email verification not completed',
+    whoisSuspendStep1:
+      'Open the mailbox of your WHOIS contact email ({email}) and look for the domain verification email in both the inbox and the spam/junk folder.',
+    whoisSuspendStep2: 'Click the verification link in that email to complete WHOIS verification.',
+    whoisSuspendStep3:
+      'After verifying, click "Sync" to refresh the status. If the domain is still suspended after verification, post for help on the help forum below.',
+    whoisSuspendResend: "Didn't receive the email? Resend verification email",
+    whoisSuspendForum: 'Post for help on the forum'
   },
   invites: {
     title: 'Invite Friends',

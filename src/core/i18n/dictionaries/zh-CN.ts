@@ -163,7 +163,13 @@ export const zhCN: Dictionary = {
     submitBtn: '确认注册',
     registering: '正在注册...',
     successTitle: '域名注册成功！',
-    quotaExceeded: '您的域名注册额度已用完。'
+    quotaExceeded: '您的域名注册额度已用完。',
+    whoisNoticeTitle: 'WHOIS 验证提醒 — 请务必阅读',
+    whoisNoticeBody:
+      '注册完成后，WHOIS 验证邮件将发送至 {email}。请务必在 7 天内打开该邮箱（包括垃圾邮件文件夹）完成验证，否则域名将被暂停使用。',
+    whoisNoticeForum: '如遇问题，请前往下方帮助论坛发帖求助。',
+    whoisNoticeAck: '我已知晓上述 WHOIS 验证要求',
+    whoisNoticeConfirmBtn: '确认注册'
   },
   apiTokens: {
     title: 'API 令牌',
@@ -201,7 +207,16 @@ export const zhCN: Dictionary = {
     editWhoisTitle: '修改 Holder WHOIS 信息',
     editWhoisSuccess: 'WHOIS 持有者信息已更新！',
     syncBtn: '同步',
-    suspendedNotice: '该域名当前已被管理员暂停。'
+    suspendedNotice: '该域名当前已被管理员暂停。',
+    whoisSuspendBadge: 'WHOIS 未验证',
+    whoisSuspendTitle: '已暂停：WHOIS 邮箱验证未完成',
+    whoisSuspendStep1:
+      '请打开 WHOIS 联系邮箱（{email}）的收件箱和垃圾邮件文件夹，查找域名验证邮件。',
+    whoisSuspendStep2: '点击邮件中的验证链接，完成 WHOIS 验证。',
+    whoisSuspendStep3:
+      '验证完成后点击“同步”刷新状态。若验证后域名仍未恢复，请前往下方帮助论坛发帖求助。',
+    whoisSuspendResend: '没有收到邮件？重新发送验证邮件',
+    whoisSuspendForum: '前往论坛发帖求助'
   },
   invites: {
     title: '邀请好友',

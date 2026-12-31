@@ -66,6 +66,7 @@ export default async function RegisterPage({
         quotaUsed={user!.usedDomains}
         quotaTotal={user!.domainQuota}
         disabledNsPresets={site.disabledNsPresets ?? []}
+        forumUrl={site.forumUrl ?? ''}
       />
     </NarrowShell>
   );
